@@ -1,0 +1,8 @@
+# the bare Embed test page (a check on the Mac, not the game)
+/embed.html
+/embed.js
+/embed.css
+/embed-songs.json
+# a Store file being written (store.mjs)
+*.part
+.DS_Store

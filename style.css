@@ -1,0 +1,898 @@
+/* Key game. One 9:16 stage: record the screen, crop to it, and it's a reel. Sizes are in container units
+   (cqh/cqw), so it looks the same at any window size. Dark only: it's made to be filmed. */
+
+:root {
+  --bg: #0e0c16;
+  --ink: #ffffff;
+  --dim: rgb(255 255 255 / 0.62);
+  --faint: rgb(255 255 255 / 0.14);
+  --panel: rgb(255 255 255 / 0.08);
+  --listen: #66d9ff;
+  --lock: #ffcf5c;
+  --hit: #3fe08f;
+  --miss: #ff5c74;
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #000;
+  color: var(--ink);
+  font-family: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, output { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+
+#stage {
+  position: relative;
+  flex: none;
+  height: min(100dvh, calc(100vw * 16 / 9));
+  aspect-ratio: 9 / 16;
+  container-type: size;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--bg);
+}
+
+/* ---- YouTube's own player, where the song plays (the Embed: app.js `openYouTube`): beside the stage, never over
+   it (nothing may cover YouTube's player, at least 200 px each way), so the reel (the stage) stays as it was; under the
+   stage in a portrait window. In the game only: on setup nothing plays, and it's out of sight. ---- */
+:root { --youtube-w: 356px; --youtube-h: 200px; --youtube-gap: 16px; }
+body:has(> .youtube:not([hidden])) { gap: var(--youtube-gap); }
+body:has(> .youtube:not([hidden])) #stage { height: min(100dvh, calc((100vw - var(--youtube-w) - var(--youtube-gap)) * 16 / 9)); }
+.youtube {
+  flex: none;
+  width: var(--youtube-w);
+  height: var(--youtube-h);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000;
+  outline: 1px solid var(--faint);
+  transition: opacity 0.3s var(--out), scale 0.45s var(--spring);
+}
+.youtube[hidden] { display: none; }
+.youtube iframe { display: block; width: 100%; height: 100%; border: 0; }
+.youtube.kick { animation: pop 0.6s var(--spring); }
+#stage[data-screen='setup'] ~ .youtube { opacity: 0; scale: 0.9; pointer-events: none; }
+@media (max-aspect-ratio: 5 / 6) {
+  body:has(> .youtube:not([hidden])) { flex-direction: column; }
+  body:has(> .youtube:not([hidden])) #stage { height: min(calc(100dvh - var(--youtube-h) - var(--youtube-gap)), calc(100vw * 16 / 9)); }
+}
+
+/* ---- backdrop: the album art, blurred and dimmed, over a quiet gradient ---- */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(120% 70% at 50% -10%, #33245e 0%, transparent 60%),
+    radial-gradient(110% 60% at 50% 110%, #123a52 0%, transparent 65%),
+    var(--bg);
+}
+.backdrop img {
+  position: absolute;
+  left: -15%;
+  top: -15%;
+  width: 130%;
+  height: 130%;
+  object-fit: cover;
+  filter: blur(8cqw) saturate(1.6) brightness(0.42);
+  opacity: 0;
+  transition: opacity 0.9s var(--out);
+}
+.backdrop img.on { opacity: 1; }
+/* The Cam: the player, mirrored, always on (yam, 2026-12-16: "even if rec is not pressed, the cam should just show
+   alawys."). In the game it's the top half, the game the bottom half (yam, same day: "instead of showing on the bg.
+   lets just do half the screen cam half the ui."); the top bar, the filters and the song's title sit on it, shaded top
+   and bottom. On setup it fills the stage behind the form, dimmed: a mirror to frame yourself in. It slides between
+   the two. No camera: the half shows the song's cover. */
+.cam { position: absolute; inset: 0 0 auto; height: 100%; overflow: hidden; }
+#stage[data-screen='game'] .cam { height: 50%; }
+.cam video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  opacity: 0;
+  transition: opacity 0.9s var(--out), filter 0.6s var(--out);
+}
+.cam video.on { opacity: 1; }
+#stage[data-screen='setup'] .cam video { filter: brightness(0.42) saturate(1.05); }
+.cam::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgb(10 9 16 / 0.6), transparent 24%, transparent 55%, rgb(10 9 16 / 0.8));
+  opacity: 0;
+  transition: opacity 0.9s var(--out);
+}
+#stage[data-cam='on'] .cam::after { opacity: 1; }
+#stage[data-cam='on'] .art { height: 0; margin-bottom: -1.1cqh; opacity: 0; } /* the cover folds away: the Cam is the picture */
+#stage[data-cam='on'] .bar h1 { text-shadow: 0 0.2cqh 1.6cqh rgb(0 0 0 / 0.75); }
+#stage[data-cam='on'] :is(.icon, .score, .chips span) { background: rgb(10 9 16 / 0.45); }
+
+/* ---- header ---- */
+.bar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 8cqh;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 5cqw;
+}
+.bar h1 {
+  margin: 0;
+  padding: 0.3cqh 1.5cqw;
+  border-radius: 0.8cqh;
+  font-size: 2.5cqh;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  outline: none;
+}
+.bar h1:focus { background: var(--panel); }
+/* In the game the song's cover shows in place of the game's title (yam, 2026-12-16: "also can we show the album art on
+   the top instead of the title of the game(when moved to the actual game state)"), big, in the Cam's bottom left
+   corner, off the face (yam, 2026-12-16: "lets also find a bigger place to put the album thumbnail without covering
+   the face."; it was 5.6cqh in the middle of the bar, over the head): the shoulder's side, clear of the buttons a reel
+   lays down its right. No Cam: the half shows the cover itself (.art), so this one goes. */
+.bar h1 { grid-column: 2; grid-row: 1; justify-self: center; transition: opacity 0.3s var(--out), scale 0.45s var(--spring); }
+.bar .cover {
+  position: absolute;
+  left: 5cqw;
+  top: calc(50cqh - 2cqh - 13cqh); /* the Cam's half ends at 50cqh */
+  width: 13cqh;
+  height: 13cqh;
+  border-radius: 2cqh;
+  overflow: hidden;
+  background: linear-gradient(135deg, #3a2a72, #1b5372);
+  box-shadow: 0 1.2cqh 3cqh rgb(0 0 0 / 0.5), inset 0 0 0 1px var(--faint);
+  transform-origin: left bottom;
+  pointer-events: none;
+  transition: opacity 0.3s var(--out), scale 0.45s var(--spring);
+}
+.bar .cover img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.4s; }
+.bar .cover img.on { opacity: 1; }
+.bar .cover.kick { animation: pop 0.6s var(--spring); }
+#stage:not([data-screen='game']) .bar .cover, #stage:not([data-cam='on']) .bar .cover, #stage[data-screen='game'] .bar h1 { opacity: 0; scale: 0.6; pointer-events: none; }
+.side { justify-self: start; display: flex; gap: 2cqw; }
+.icon {
+  justify-self: start;
+  width: 4.6cqh;
+  height: 4.6cqh;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--dim);
+  transition: scale 0.25s var(--spring);
+}
+.icon:hover { scale: 1.08; }
+.icon svg { width: 58%; height: 58%; }
+.score {
+  justify-self: end;
+  display: flex;
+  gap: 0.25em;
+  padding: 0.4cqh 2.8cqw;
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 2.5cqh;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+/* The Game's Score: its Turns' points. */
+.score .points { color: var(--lock); }
+.score.kick { animation: bump 0.5s var(--spring); }
+[data-screen="setup"] #to-setup, [data-screen="setup"] .score { visibility: hidden; }
+
+/* ---- the two screens ---- */
+.setup, .game {
+  position: absolute;
+  transition: opacity 0.35s var(--out), translate 0.45s var(--out), visibility 0.35s;
+}
+[data-screen="setup"] .game, [data-screen="game"] .setup {
+  opacity: 0;
+  translate: 0 2cqh;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ---- setup ---- */
+.setup {
+  display: flex;
+  flex-direction: column;
+  gap: 1.3cqh;
+  padding: 1.2cqh 7cqw 2.5cqh;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.field { display: grid; gap: 0.6cqh; transition: opacity 0.25s; }
+/* an artist's songs come from their song search: the years and the genre don't apply */
+[data-artist='on'] [data-wide] { opacity: 0.4; }
+/* the Playlist's songs are its own: the years, the genre and the artist don't apply; under it, the one it's using */
+[data-playlist='on'] [data-wide], [data-playlist='on'] #artist-field { opacity: 0.4; }
+#playlist-field .label { gap: 3cqw; }
+#playlist-out { min-width: 0; overflow: hidden; font-weight: 600; letter-spacing: 0.02em; text-transform: none; white-space: nowrap; text-overflow: ellipsis; }
+#playlist-out:empty { display: none; }
+#playlist-out[data-state='missing'] { color: var(--miss); }
+.label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 1.45cqh;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.setup input:not([type='range']), .setup select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.9cqh 3cqw;
+  border: 1px solid var(--faint);
+  border-radius: 1.3cqh;
+  background: var(--panel);
+  font-size: 2cqh;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.setup input:focus, .setup select:focus { border-color: var(--listen); }
+.setup select option { background: #1b1828; }
+.row { display: flex; align-items: center; gap: 2cqw; }
+.dash { color: var(--dim); }
+.seg { display: flex; flex-wrap: wrap; gap: 1.6cqw; }
+.seg button {
+  padding: 0.6cqh 3cqw;
+  border: 1px solid var(--faint);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 1.7cqh;
+  font-weight: 600;
+  transition: background 0.2s, color 0.2s, border-color 0.2s, scale 0.25s var(--spring);
+}
+.seg button { flex: 1; }
+.seg button.on { background: var(--ink); border-color: var(--ink); color: #121016; }
+.seg button:active { scale: 0.94; }
+input[type='range'] { width: 100%; accent-color: var(--listen); }
+.level { position: relative; height: 0.9cqh; border-radius: 999px; background: var(--panel); overflow: hidden; }
+.level i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--level, 0) * 100%);
+  border-radius: inherit;
+  background: var(--listen);
+  transition: width 0.06s linear;
+}
+.level b { position: absolute; top: 0; bottom: 0; left: calc(var(--gate, 0.5) * 100%); width: 2px; background: var(--lock); }
+#start { align-self: center; margin-top: 0.6cqh; }
+.foot { display: grid; justify-items: center; gap: 1cqh; margin-top: auto; }
+.link {
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font-size: 1.6cqh;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+.link:disabled { opacity: 0.4; cursor: default; }
+.help { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.2cqh 3cqw; margin: 0; font-size: 1.4cqh; line-height: 1.5; color: var(--dim); }
+.help span { white-space: nowrap; }
+
+/* ---- buttons ---- */
+.go {
+  padding: 1.7cqh 8cqw;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #121016;
+  font-size: 2.7cqh;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  box-shadow: 0 1.4cqh 3.5cqh rgb(0 0 0 / 0.4);
+  transition: scale 0.25s var(--spring), opacity 0.2s;
+}
+.go:disabled { opacity: 0.5; }
+.game .go { padding: 1.3cqh 7cqw; font-size: 2.4cqh; }
+
+/* ---- a guess: chips, track, lyric, the mic screen + piano, actions ---- */
+.game {
+  display: grid;
+  grid-template-rows: 50cqh 4.8cqh 7cqh 9cqh 17cqh 1fr; /* the Cam's half; the song, the lyric, the result, the mic, the buttons */
+  justify-items: center;
+  padding: 0 6cqw 2cqh;
+}
+.setup { inset: 8cqh 0 0; }
+.game { inset: 0; }
+/* The Cam's half: room for the top bar and the filters over the Cam (the cover stands in with no Cam). */
+.view { display: grid; grid-template-rows: 4.2cqh 1fr; place-items: center; width: 100%; min-height: 0; padding-top: 8cqh; }
+.chips { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 1.4cqw; }
+.chips span {
+  padding: 0.35cqh 2.6cqw;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--dim);
+  font-size: 1.55cqh;
+  font-weight: 600;
+}
+
+/* The song, under the Cam (yam, 2026-12-16: "lets move the song title from the cam area."): its title, then the artist,
+   a line each, cut short with an ellipsis rather than squeezed. */
+.track { display: grid; align-content: center; justify-items: center; gap: 0.35cqh; width: 100%; min-width: 0; text-align: center; transition: opacity 0.25s; }
+.track.kick { animation: pop 0.6s var(--spring); }
+.art {
+  width: 18cqh;
+  height: 18cqh;
+  border-radius: 2.4cqh;
+  overflow: hidden;
+  background: linear-gradient(135deg, #3a2a72, #1b5372);
+  box-shadow: 0 2.2cqh 5cqh rgb(0 0 0 / 0.5);
+  transition: height 0.5s var(--out), margin 0.5s var(--out), opacity 0.35s var(--out);
+}
+.art img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.4s; }
+.art img.on { opacity: 1; }
+#track-title, #track-artist { max-width: 100%; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#track-title { font-size: 2.5cqh; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
+#track-artist { color: var(--dim); font-size: 1.6cqh; font-weight: 500; line-height: 1.2; }
+
+.lyric { align-self: center; width: 100%; text-align: center; transition: opacity 0.25s; }
+.lyric p { margin: 0; font-size: 2.5cqh; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
+.lyric p.after { margin-top: 0.6cqh; color: var(--dim); font-size: 1.7cqh; font-weight: 500; }
+.lyric[data-mode='first'] p::before { content: '\201C'; }
+.lyric[data-mode='first'] p::after { content: '\201D'; }
+.lyric[data-mode='sing'] p:first-child { color: var(--lock); }
+.lyric.swap p { animation: rise 0.45s var(--spring) both; }
+.lyric.swap p.after { animation-delay: 0.06s; }
+[data-phase='loading'] .track, [data-phase='loading'] .lyric { opacity: 0; }
+
+.mic { display: grid; grid-template-rows: 1fr 5cqh; gap: 0.9cqh; width: 100%; }
+.screen {
+  position: relative;
+  overflow: hidden;
+  border-radius: 2.2cqh;
+  background: rgb(0 0 0 / 0.28);
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+.screen.shake { animation: shake 0.42s ease-out; }
+#trail { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The Volumes (yam, 2026-12-16: "also add volumes for when the song is playing(2, original and user)"): two faders on the chart's right edge, the part the trail keeps clear, the song's white
+   like the singer's line and Your line's gold like yours; only while the song plays, and after. */
+.volumes {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: 1.2cqw;
+  padding: 0.9cqh 2.2cqw 0.7cqh 5cqw;
+  background: linear-gradient(to left, rgb(0 0 0 / 0.5) 55%, transparent);
+  transform-origin: right center;
+}
+.volumes label { display: grid; grid-template-rows: 1fr auto; justify-items: center; gap: 0.4cqh; min-height: 0; }
+.volumes input {
+  width: 2.4cqh;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  writing-mode: vertical-lr;
+  direction: rtl; /* up = louder */
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+.volumes .line input { accent-color: var(--lock); }
+.volumes span { color: var(--dim); font-size: 1.15cqh; font-weight: 700; line-height: 1; }
+.volumes .line span { color: var(--lock); }
+.note {
+  position: absolute;
+  top: 0.5cqh;
+  left: 50%;
+  translate: -50% 0;
+  color: var(--listen);
+  font-size: 3.2cqh;
+  font-weight: 800;
+  text-shadow: 0 0 2.5cqh rgb(102 217 255 / 0.6);
+}
+/* The result: the Lock on one line (your key; what's still being looked for), between the lyric and the notes (yam,
+   2026-12-16: "lets not put the text of the "the singer sang... you sang.. " + the score on top of the notes table.
+   lets put it under or over, wherever. just not on top."; under the piano is TikTok's caption). At the call the
+   Scorecard takes the lyric's and its place. */
+.result { display: grid; align-content: center; justify-items: center; gap: 0.5cqh; width: 100%; min-width: 0; transition: opacity 0.25s; }
+.lock {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2.2cqw;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.lock small { color: var(--dim); font-size: 1.3cqh; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
+.lock strong {
+  color: var(--lock);
+  font-size: 3.2cqh;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  text-shadow: 0 0 3cqh rgb(255 207 92 / 0.55);
+  transition: color 0.3s, text-shadow 0.3s;
+}
+.lock.shown { animation: stamp 0.6s var(--spring) both; }
+
+/* The Reveal: the singer's key (white, like the singer's line on the trail; yours stays gold) and the Offset. */
+.lock .diff { padding-left: 2.2cqw; border-left: 0.25cqh solid var(--faint); color: var(--dim); font-size: 1.6cqh; font-weight: 700; }
+.lock .diff:empty { display: none; }
+.lock .diff.wait { animation: waiting 1.2s ease-in-out infinite; }
+@keyframes waiting { 50% { opacity: 0.4; } }
+
+/* ---- the Scorecard (card.js): over the lyric and the result once the call's in; a part a row, in its colour, then the
+   call, coloured by its Grade (yam, 2026-12-16: "lets also make the scoring more clear: more colors, more bold. key vs
+   key, then notes, then steps.. cleaner."). Scoped to .card: the setup form has its own .row and .label. ---- */
+/* Every row in the one column: the card overlaps the lyric and the result only when both are pinned there (left to
+   auto-placement, it'd take a second column beside them). */
+.game > * { grid-column: 1; }
+.game > .view { grid-row: 1; }
+.game > .track { grid-row: 2; }
+.game > .lyric { grid-row: 3; }
+.game > .result { grid-row: 4; }
+.game > .card { grid-row: 3 / 5; }
+.game > .mic { grid-row: 5; }
+.game > .actions { grid-row: 6; }
+.card {
+  --part-key: var(--lock);
+  --part-line: #5ce1ff;
+  --part-steps: #c58bff;
+  align-self: center;
+  display: grid;
+  gap: 0.25cqh;
+  width: 100%;
+  opacity: 0;
+  scale: 0.96;
+  pointer-events: none;
+  transition: opacity 0.25s var(--out), scale 0.45s var(--spring);
+}
+.game.called .card { opacity: 1; scale: 1; }
+.game.called > :is(.lyric, .result) { opacity: 0; }
+.card .part {
+  --c: var(--part-key);
+  display: grid;
+  grid-template-columns: 12.5cqw 1fr auto;
+  align-items: center;
+  gap: 2.6cqw;
+  height: 2.5cqh;
+  padding: 0 3.2cqw;
+  border-radius: 1.1cqh;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 17%, transparent), rgb(255 255 255 / 0.04));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent);
+  opacity: 0;
+  translate: -5cqw 0;
+  transition: opacity 0.2s var(--out), translate 0.45s var(--spring);
+}
+.card .part.in { opacity: 1; translate: 0 0; }
+/* The key's row, two lines: the keys, then how far apart they are, big (yam, 2026-12-16: "also lets make the "1 semitone high" text much bigger and more emphasis cuz thats a big part of the game."; it was 1.45cqh after the keys,
+   on their line): its own line under them, in its colour, stamped in once they've flipped. Room for it: the keys'
+   names beside them (they were under), the other rows 2.5cqh (were 2.9), the call 4.2 (was 4.6): the card's 16cqh. */
+.card .part[data-part='key'] {
+  height: 6cqh;
+  grid-template-areas: 'name keys pts' 'name apart pts';
+  grid-template-rows: auto auto;
+  align-content: center;
+  row-gap: 0.3cqh;
+}
+.card .part[data-part='key'] > .name { grid-area: name; }
+.card .part[data-part='key'] > .keys { grid-area: keys; }
+.card .part[data-part='key'] > .pts { grid-area: pts; }
+.card .part[data-part='line'] { --c: var(--part-line); }
+.card .part[data-part='steps'] { --c: var(--part-steps); }
+.card .name { color: var(--c); font-size: 1.3cqh; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
+.card .pts { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.card .pts b { color: var(--c); font-size: 2.5cqh; text-shadow: 0 0 2cqh color-mix(in srgb, var(--c) 60%, transparent); }
+.card .pts i { margin-left: 0.15em; color: var(--dim); font-size: 1.35cqh; font-style: normal; }
+.card .meter { position: relative; height: 1.1cqh; overflow: hidden; border-radius: 999px; background: rgb(255 255 255 / 0.1); }
+.card .meter i { position: absolute; inset: 0 auto 0 0; width: calc(var(--f, 0) * 100%); border-radius: inherit; background: var(--c); box-shadow: 0 0 1.6cqh var(--c); }
+.card .part.full { animation: full 0.5s var(--spring); }
+@keyframes full { 35% { scale: 1.045; box-shadow: inset 0 0 0 1px var(--c), 0 0 3cqh color-mix(in srgb, var(--c) 60%, transparent); } }
+.card .part.zero { animation: zero 0.42s ease-out; }
+.card .part.zero .pts b { color: var(--dim); text-shadow: none; }
+@keyframes zero { 25% { translate: -1.2cqw 0; } 50% { translate: 0.9cqw 0; } 75% { translate: -0.4cqw 0; } }
+/* Key vs key: yours gold (as you sang it), the singer's white (as on the trail), how far apart after them. */
+.card .keys { display: flex; align-items: center; gap: 2.2cqw; min-width: 0; }
+.card .who { display: inline-flex; align-items: baseline; gap: 1cqw; line-height: 1; }
+.card .who b { font-size: 2.9cqh; font-weight: 800; letter-spacing: -0.03em; }
+.card .who small { color: var(--dim); font-size: 1.05cqh; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.card .yours b { color: var(--part-key); text-shadow: 0 0 2.2cqh rgb(255 207 92 / 0.55); }
+.card .theirs b { color: var(--ink); text-shadow: 0 0 2.2cqh rgb(255 255 255 / 0.4); }
+.card .keys > i { color: var(--dim); font-size: 1.35cqh; font-style: normal; font-weight: 700; }
+.card .part.in .yours { animation: pop 0.45s var(--spring) both; }
+.card .part.in .theirs { animation: flip 0.55s var(--spring) 0.18s both; }
+@keyframes flip { from { opacity: 0; rotate: x 90deg; } to { opacity: 1; rotate: x 0deg; } }
+.card .apart {
+  grid-area: apart;
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0.1cqh 2.4cqw;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
+  color: var(--dim);
+  font-size: 2.6cqh;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 0 2.2cqh color-mix(in srgb, currentColor 65%, transparent);
+  transform-origin: left center;
+}
+.card .apart:empty { display: none; }
+.card .part.in .apart { animation: stamp 0.6s var(--spring) 0.5s both; }
+.card .apart[data-far='spot'] { color: var(--hit); }
+.card .apart[data-far='near'] { color: #ffb347; }
+.card .apart[data-far='far'] { color: var(--miss); }
+/* The call: the Points climbing in it as the parts count up, then the word slams in, the pill its Grade's colour. */
+.card .call {
+  position: relative;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: 2.6cqw;
+  height: 4.2cqh;
+  padding: 0 5.5cqw;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 0 0 1px var(--faint);
+  font-weight: 800;
+  white-space: nowrap;
+  opacity: 0;
+  scale: 0.85;
+  transition: opacity 0.2s var(--out), scale 0.4s var(--spring), background 0.2s, box-shadow 0.3s, color 0.2s;
+}
+.card .call.in { opacity: 1; scale: 1; }
+.card .word { font-size: 2.8cqh; letter-spacing: -0.01em; text-transform: uppercase; }
+.card .total { font-size: 3.2cqh; font-variant-numeric: tabular-nums; }
+.card .word:empty, .card .total:empty { display: none; }
+.card .word:not(:empty) + .total { padding-left: 2.6cqw; border-left: 0.3cqh solid rgb(12 11 16 / 0.3); }
+.card .call[data-grade] { background: var(--gbg, var(--g)); color: #0c0b10; box-shadow: 0 0 5cqh color-mix(in srgb, var(--g) 65%, transparent); }
+.card .call[data-grade='way'] { color: #fff; }
+.card .call.stamp { animation: slam 0.6s var(--spring) both; }
+@keyframes slam {
+  0% { opacity: 0; scale: 2.3; rotate: -7deg; }
+  45% { opacity: 1; scale: 0.9; rotate: 2deg; }
+  100% { opacity: 1; scale: 1; rotate: 0deg; }
+}
+[data-grade='perfect'] { --g: #ffd23f; --gbg: linear-gradient(100deg, #fff3a3, #ffd23f 45%, #ff9f1c); }
+[data-grade='great'] { --g: #3fe08f; }
+[data-grade='good'] { --g: #49d6b5; }
+[data-grade='close'] { --g: #ffb347; }
+[data-grade='missed'] { --g: #ff5c74; }
+[data-grade='way'] { --g: #e5383b; }
+/* Perfect: rays turning round the call (clear in the middle, so the pill stays clean). */
+.card .call::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 50%;
+  width: 46cqh;
+  height: 46cqh;
+  translate: -50% -50%;
+  background: repeating-conic-gradient(rgb(255 225 110 / 0.34) 0deg 9deg, transparent 9deg 22deg);
+  -webkit-mask: radial-gradient(closest-side, transparent 12%, #000 30%, transparent);
+  mask: radial-gradient(closest-side, transparent 12%, #000 30%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+.card .call[data-grade='perfect']::before { animation: rays 2.8s var(--out) both; }
+@keyframes rays {
+  0% { opacity: 0; scale: 0.3; rotate: 0deg; }
+  15% { opacity: 1; scale: 1; }
+  70% { opacity: 0.85; }
+  100% { opacity: 0; scale: 1.15; rotate: 75deg; }
+}
+/* The juice over the whole stage: a flash (a loss's from the edges), confetti, the Points flying to the Score; a loss
+   shakes the game (by transform: the screens' own move is translate), the worst dims the Cam. */
+.flash { position: absolute; inset: 0; z-index: 20; pointer-events: none; opacity: 0; background: var(--g, #fff); mix-blend-mode: screen; }
+.flash.loss { background: radial-gradient(ellipse at center, transparent 35%, var(--g, #f00)); mix-blend-mode: normal; }
+.flash.lit { animation: flash 0.55s ease-out both; }
+.flash.loss.lit { animation-duration: 0.95s; }
+@keyframes flash { from { opacity: var(--flash, 0.3); } to { opacity: 0; } }
+.burst { position: absolute; inset: 0; z-index: 21; width: 100%; height: 100%; pointer-events: none; }
+.fly { position: absolute; z-index: 22; pointer-events: none; color: var(--lock); font-size: 3.4cqh; font-weight: 800; white-space: nowrap; text-shadow: 0 0 2cqh rgb(255 207 92 / 0.65); }
+.game.quake { animation: quake 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+@keyframes quake {
+  10%, 90% { transform: translateX(calc(var(--quake) * -0.3)); }
+  20%, 80% { transform: translateX(calc(var(--quake) * 0.6)); }
+  30%, 50%, 70% { transform: translateX(calc(var(--quake) * -1)); }
+  40%, 60% { transform: translateX(var(--quake)); }
+}
+.cam { transition: height 0.6s var(--out), filter 0.45s var(--out); }
+#stage.dim .cam { filter: grayscale(0.85) brightness(0.6); }
+
+.piano { position: relative; overflow: hidden; border-radius: 1.2cqh; box-shadow: 0 1cqh 2.5cqh rgb(0 0 0 / 0.35); touch-action: none; user-select: none; -webkit-user-select: none; }
+.key { position: absolute; top: 0; display: flex; align-items: flex-end; justify-content: center; font-weight: 700; transition: filter 0.12s, translate 0.25s var(--spring); }
+/* From the Lock on, the piano plays: a key held sinks a little and shades (a black one lightens). */
+[data-phase='locked'] .key, [data-phase='playing'] .key, [data-phase='judged'] .key { cursor: pointer; }
+.key.press { translate: 0 0.35cqh; filter: brightness(0.8); }
+.key.black.press { filter: brightness(2.4); }
+.key.press span { opacity: 1; }
+.key::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--listen);
+  opacity: calc(var(--w, 0) * 0.85);
+  transition: opacity 0.15s, background 0.3s;
+}
+.key span { position: relative; padding-bottom: 0.4cqh; font-size: 1.15cqh; transition: opacity 0.2s, color 0.2s; }
+.key.white {
+  left: calc(var(--at) * 100% / 7);
+  width: calc(100% / 7);
+  height: 100%;
+  background: #f4f2fa;
+  color: rgb(20 18 30 / 0.55);
+}
+.key.white + .key.white::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: rgb(0 0 0 / 0.16); }
+.key.black {
+  z-index: 1;
+  left: calc((var(--at) - 0.3) * 100% / 7);
+  width: calc(0.6 * 100% / 7);
+  height: 58%;
+  border-radius: 0 0 0.5cqh 0.5cqh;
+  background: #17151f;
+  color: rgb(255 255 255 / 0.85);
+}
+.key.black span { opacity: 0; font-size: 1.1cqh; }
+.key.now::before { opacity: 1; }
+.key.now span, .key.in span { opacity: 1; }
+.key.in::before { background: var(--lock); opacity: 0.92; }
+.key.in { color: #2a2000; }
+.key .dot {
+  position: absolute;
+  left: 50%;
+  width: 1.1cqh;
+  height: 1.1cqh;
+  translate: -50% 0;
+  border-radius: 50%;
+  background: #2a1d00;
+  box-shadow: 0 0 0 0.35cqh rgb(255 255 255 / 0.9);
+  opacity: 0;
+  scale: 0.3;
+  transition: opacity 0.2s, scale 0.4s var(--spring);
+}
+.key.white .dot { bottom: 2.3cqh; }
+.key.black .dot { top: 18%; }
+.key.tonic .dot { opacity: 1; scale: 1; }
+
+.actions { position: relative; width: 100%; }
+.actions > * { position: absolute; left: 50%; top: 30%; translate: -50% -50%; }
+/* All of them sit in one spot (Skip and the row share it), so whatever has no phase of its own (a wrapper, like the
+   row) lets clicks through to what's under it; its buttons catch them once shown (yam, 2026-12-16: "skip btn doesnt
+   work": the row's wrapper sat over Skip). tests/page.test.mjs holds it. */
+.actions > :not([data-phases]) { pointer-events: none; }
+[data-phases] {
+  opacity: 0;
+  scale: 0.8;
+  pointer-events: none;
+  transition: opacity 0.22s var(--out), scale 0.45s var(--spring);
+}
+[data-phases].shown { opacity: 1; scale: 1; pointer-events: auto; }
+.go.shown:hover, .judge.shown button:hover { scale: 1.04; }
+.go.shown:active, .judge.shown button:active { scale: 0.95; }
+
+.loading { display: flex; align-items: center; gap: 2.4cqw; color: var(--dim); font-size: 2.2cqh; white-space: nowrap; }
+
+/* The Progress bar (progress.js; yam, 2026-12-16: "also can we add a progress bar whenever loading occurs?"): under
+   what's being waited for, filled to --done; it springs in, pops when it's full and fades out. Under Picking a song…,
+   Finding the beat… (the listening button's colour) and the Playlist's field while it's looked up. */
+.progress {
+  position: absolute;
+  top: calc(100% + 1.3cqh);
+  left: 50%;
+  width: 30cqw;
+  height: 0.8cqh;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--faint);
+  opacity: 0;
+  translate: -50% 0;
+  scale: 0.6 1;
+  pointer-events: none;
+  transition: opacity 0.25s var(--out), scale 0.5s var(--spring);
+}
+.progress.shown { opacity: 1; scale: 1; }
+.progress i { display: block; height: 100%; border-radius: inherit; background: var(--bar, var(--ink)); transform-origin: left; transform: scaleX(var(--done, 0)); }
+.progress.done i { transition: transform 0.2s var(--out); }
+.progress.done { animation: full 0.32s var(--spring); }
+@keyframes full { 45% { scale: 1.05 1.8; } }
+/* under the words, inside the button: Skip sits right under it */
+.listening .progress { --bar: var(--listen); top: calc(50% + 1.7cqh); left: calc(4.4cqh + 3cqw); right: 0; width: auto; height: 0.55cqh; translate: none; transform-origin: left center; }
+#playlist-field { position: relative; }
+#playlist-field .progress { top: auto; bottom: -0.9cqh; left: 0; width: 100%; height: 0.5cqh; translate: none; --bar: var(--listen); }
+.dots { display: flex; gap: 1cqw; }
+.dots i { width: 1.1cqh; height: 1.1cqh; border-radius: 50%; background: var(--ink); animation: dot 1s ease-in-out infinite; }
+.dots i:nth-child(2) { animation-delay: 0.15s; }
+.dots i:nth-child(3) { animation-delay: 0.3s; }
+
+.listening {
+  display: flex;
+  align-items: center;
+  gap: 3cqw;
+  border: 0;
+  background: none;
+  font-size: 2.2cqh;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* The ring and, during a count-in, its count inside it (Whole line). */
+.beat { display: grid; place-items: center; }
+.beat > * { grid-area: 1 / 1; }
+.count { font-size: 2cqh; font-weight: 800; color: var(--listen); }
+.count.kick { animation: pop 0.4s var(--spring); }
+.ring {
+  width: 4.4cqh;
+  height: 4.4cqh;
+  border-radius: 50%;
+  background: conic-gradient(var(--listen) calc(var(--p, 0) * 360deg), var(--faint) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent 62%, #000 64%);
+  mask: radial-gradient(farthest-side, transparent 62%, #000 64%);
+  animation: breathe 1.4s ease-in-out infinite;
+}
+/* A click of the count-in or the click under the Turn: the ring kicks with it (in place of breathing). */
+.ring.tick { animation: tick 0.3s var(--out); }
+@keyframes tick { from { scale: 1.16; } }
+
+/* Ready: the song on screen, the count starts on its press (yam, 2026-12-16: "lets add a ready button after the song is revealed. so the user presses, and then instantly the countdown starts."). */
+.ready { background: var(--listen); }
+.ready.shown { animation: pop 0.55s var(--spring) both; }
+
+.play { display: flex; align-items: center; gap: 2.4cqw; background: var(--lock); }
+.play .tri { width: 0; height: 0; border-left: 1.6cqh solid currentColor; border-top: 1cqh solid transparent; border-bottom: 1cqh solid transparent; }
+.play.shown { animation: pop 0.55s var(--spring) both; }
+
+/* yam's call while the track plays: Nailed it or Missed. */
+.judge { display: flex; gap: 4cqw; }
+.judge button {
+  width: 36cqw;
+  padding: 1.3cqh 0;
+  border: 0;
+  border-radius: 2cqh;
+  color: #0c0b10;
+  font-size: 2.3cqh;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 1.2cqh 3cqh rgb(0 0 0 / 0.35);
+  transition: scale 0.25s var(--spring);
+}
+.judge .hit { background: var(--hit); }
+.judge .miss { background: var(--miss); }
+
+/* Under the main action, quieter than it, one row: Retry (yam, 2026-12-16: "lets add a retry button") always; Skip
+   until Play (a track yam doesn't know); then Stop / Play, Your note (Your line in Whole line), and the singer's line
+   once the Reveal lands (yam, 2026-12-15: "lets add the stop/play buttons on the lower part where all the buttons
+   are"). A button that isn't on folds to nothing, so the rest close up round the middle: each keeps half the gap on
+   either side, never only on one. */
+.actions > .tools { top: 80%; }
+.tools { display: flex; align-items: stretch; }
+.tools > * {
+  max-width: 60cqw;
+  margin-inline: 0.7cqw;
+  overflow: hidden;
+  padding: 0.6cqh 2.8cqw;
+  border: 1px solid var(--faint);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.25);
+  color: var(--dim);
+  font-size: 1.7cqh;
+  font-weight: 700;
+  line-height: 2.2cqh; /* so a pill is 3.4cqh + its border tall, and the round buttons match it */
+  white-space: nowrap;
+  transition: max-width 0.45s var(--spring), padding 0.45s var(--spring), margin 0.45s var(--spring), border-width 0.45s,
+    opacity 0.22s var(--out), scale 0.45s var(--spring), color 0.2s, border-color 0.2s, box-shadow 0.3s;
+}
+.tools > :not(.shown),
+.game:not(.revealed) .tools > .singer-line,
+.game:not(.scored) .tools > .duet {
+  max-width: 0;
+  padding-inline: 0;
+  margin-inline: 0;
+  border-width: 0;
+  opacity: 0;
+  scale: 0.8;
+  pointer-events: none;
+}
+.tools > .shown:hover { scale: 1.04; color: var(--ink); border-color: var(--dim); }
+.tools > .shown:active { scale: 0.95; }
+/* The round ones: Retry, and Stop and Play (its square morphs into a triangle once it's stopped). */
+.retry, .stop-play { display: grid; place-items: center; align-self: center; width: calc(3.4cqh + 2px); height: calc(3.4cqh + 2px); flex: none; }
+.tools > .retry, .tools > .stop-play { padding: 0; }
+.retry svg { width: 2cqh; height: 2cqh; fill: currentColor; stroke: currentColor; transition: rotate 0.45s var(--spring); }
+.retry path { fill: none; stroke-width: 2.6; stroke-linecap: round; }
+.retry polygon { stroke-width: 1; stroke-linejoin: round; }
+.retry.shown:hover svg { rotate: 25deg; }
+.retry.spin svg { animation: spin 0.55s var(--spring); }
+@keyframes spin { from { rotate: -360deg; } }
+.stop-play i {
+  width: 1.3cqh;
+  height: 1.3cqh;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+  transition: clip-path 0.35s var(--spring), translate 0.35s var(--spring);
+}
+.stop-play.stopped i { clip-path: polygon(22% 0, 100% 50%, 100% 50%, 22% 100%); translate: 8% 0; }
+.your-note { display: flex; align-items: center; gap: 1.4cqw; }
+.your-note .bars { display: flex; align-items: center; gap: 0.45cqh; height: 1.8cqh; }
+.your-note .bars i { width: 0.45cqh; height: 40%; border-radius: 1px; background: currentColor; }
+.your-note.on, .your-note.on.shown:hover { color: var(--lock); border-color: var(--lock); box-shadow: 0 0 2.5cqh rgb(255 207 92 / 0.35); }
+.your-note.on .bars i { animation: bar 0.8s ease-in-out infinite; }
+.your-note.on .bars i:nth-child(2) { animation-delay: 0.14s; }
+.your-note.on .bars i:nth-child(3) { animation-delay: 0.28s; }
+@keyframes bar { 0%, 100% { height: 40%; } 50% { height: 100%; } }
+
+/* ---- toast ---- */
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 4cqh;
+  z-index: 20;
+  max-width: 88cqw;
+  translate: -50% 0;
+  padding: 1.2cqh 4.5cqw;
+  border-radius: 999px;
+  background: rgb(24 22 34 / 0.94);
+  box-shadow: 0 1cqh 3cqh rgb(0 0 0 / 0.4);
+  font-size: 1.8cqh;
+  font-weight: 600;
+  text-align: center;
+  opacity: 0;
+  scale: 0.9;
+  pointer-events: none;
+  transition: opacity 0.25s var(--out), scale 0.35s var(--spring);
+}
+.toast.on { opacity: 1; scale: 1; }
+
+@keyframes stamp {
+  0% { opacity: 0; scale: 1.9; rotate: -7deg; }
+  55% { opacity: 1; scale: 0.92; rotate: 1.5deg; }
+  100% { opacity: 1; scale: 1; rotate: 0deg; }
+}
+/* A pop on `.kick` never holds its end (no `both` / `forwards`): kick() leaves the class on, so a held end would win over
+   every rule that hides the element after it (YouTube's player and the cover on setup, the title while loading). */
+@keyframes pop {
+  0% { opacity: 0; scale: 0.6; }
+  60% { opacity: 1; scale: 1.07; }
+  100% { opacity: 1; scale: 1; }
+}
+@keyframes rise {
+  0% { opacity: 0; translate: 0 1.6cqh; }
+  100% { opacity: 1; translate: 0 0; }
+}
+@keyframes bump { 40% { scale: 1.3; } }
+@keyframes breathe { 50% { scale: 1.07; } }
+@keyframes dot {
+  0%, 100% { opacity: 0.25; translate: 0 0; }
+  40% { opacity: 1; translate: 0 -0.6cqh; }
+}
+@keyframes shake {
+  20% { translate: -1.2cqw 0; }
+  40% { translate: 1cqw 0; }
+  60% { translate: -0.6cqw 0; }
+  80% { translate: 0.3cqw 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
