@@ -30,6 +30,8 @@ export const TEXT = {
   // a guess
   loading: 'Picking a song…',
   ready: 'Ready', // the song on screen: the count starts on its press
+  adFirst: "YouTube's ad first", // on Ready while YouTube plays an ad before the song (to pitch to yam)
+  tapYouTube: 'Tap play on YouTube', // a phone won't let YouTube's player start by itself (to pitch to yam)
   getReady: 'Get ready', // through the count
   sing: 'Sing!', // the count's done, the Turn's on
   findingBeat: 'Finding the beat…',

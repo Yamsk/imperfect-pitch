@@ -45,7 +45,10 @@ button { cursor: pointer; }
 
 /* ---- YouTube's own player, where the song plays (the Embed: app.js `openYouTube`): beside the stage, never over
    it (nothing may cover YouTube's player, at least 200 px each way), so the reel (the stage) stays as it was; under the
-   stage in a portrait window. In the game only: on setup nothing plays, and it's out of sight. ---- */
+   stage in a portrait window, and small there (yam, 2026-12-17, on the iPhone: "the thumbnail is big and the UI layout
+   is tooo small."): a tenth of the height, 56-96 px tall, under YouTube's 200 px (it plays as well there: checked in
+   the iPhone simulator), so the stage takes ~90% of a phone's width (it had ~68%). In the game only: on setup nothing
+   plays, and it's out of sight. ---- */
 :root { --youtube-w: 356px; --youtube-h: 200px; --youtube-gap: 16px; }
 body:has(> .youtube:not([hidden])) { gap: var(--youtube-gap); }
 body:has(> .youtube:not([hidden])) #stage { height: min(100dvh, calc((100vw - var(--youtube-w) - var(--youtube-gap)) * 16 / 9)); }
@@ -64,8 +67,10 @@ body:has(> .youtube:not([hidden])) #stage { height: min(100dvh, calc((100vw - va
 .youtube.kick { animation: pop 0.6s var(--spring); }
 #stage[data-screen='setup'] ~ .youtube { opacity: 0; scale: 0.9; pointer-events: none; }
 @media (max-aspect-ratio: 5 / 6) {
+  :root { --youtube-h: clamp(56px, 10dvh, 96px); --youtube-w: calc(var(--youtube-h) * 16 / 9); --youtube-gap: 8px; }
   body:has(> .youtube:not([hidden])) { flex-direction: column; }
   body:has(> .youtube:not([hidden])) #stage { height: min(calc(100dvh - var(--youtube-h) - var(--youtube-gap)), calc(100vw * 16 / 9)); }
+  .youtube { border-radius: 10px; }
 }
 
 /* ---- backdrop: the album art, blurred and dimmed, over a quiet gradient ---- */

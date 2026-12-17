@@ -15,7 +15,7 @@ import { readReveal, readTurn, turnStart, turnLength, turnPlan, duetAt, TEMPO_FR
 import { SCORE, inScale, lineOf, stepsOf, scoreTurn } from './lib/score.js';
 import { Queue } from './lib/ahead.js';
 import { Waits, Bar } from './lib/progress.js';
-import { Tone, clipOf, noteFor } from './lib/tone.js';
+import { Tone, clipOf, noteFor, takeLag, TAKE } from './lib/tone.js';
 import { Scorecard } from './lib/card.js';
 import { Burst } from './lib/burst.js';
 import { Sfx } from './lib/sfx.js';
@@ -331,7 +331,7 @@ function renderScore(bump = true) {
 /** The song player: YouTube's own (the Embed, ready before Start can be pressed: `openYouTube`), or in the demo a
  * silent clock. */
 function ensurePlayer() {
-  game.player ??= DEMO ? new DemoPlayer() : new Embed({ player: game.youtube });
+  game.player ??= DEMO ? new DemoPlayer() : new Embed({ player: game.youtube, tell: youtubeTold });
   game.player.setVolume(settings.volumes);
   return game.player;
 }
@@ -356,6 +356,7 @@ function openYouTube() {
         },
         onStateChange: e => youtubeChanged(e.data),
         onError: e => game.player?.failed?.(e.data),
+        onAutoplayBlocked: () => game.player?.blocked?.(), // a phone won't let it play by itself (no go-ahead yet)
       },
     });
   };
@@ -378,6 +379,7 @@ function openYouTube() {
  */
 function youtubeChanged(state) {
   const player = game.player;
+  if (player?.allowing) return void player.changed(state); // the go-ahead's own start: the Embed stops it
   if (state === STATE.playing && player && !player.playing) {
     if (game.phase === 'locked') {
       game.youtube.pauseVideo(); // from where the tap played it: Play's start point instead
@@ -386,6 +388,28 @@ function youtubeChanged(state) {
     if (!ON.includes(game.phase)) return void game.youtube.pauseVideo();
   }
   player?.changed(state);
+}
+
+/**
+ * YouTube's word on the go-ahead and its plays (the Embed's `tell`): an ad it plays first stops the count if it's on
+ * (an ad sounding through yam's Turn would be in the recording), and Ready waits till it's over (yam, 2026-12-17: "ok
+ * its working pretty good excepet the ads which are insnae."); a play the phone won't let start by itself asks for a
+ * tap on YouTube's own play button.
+ */
+function youtubeTold(what) {
+  if (what === 'ad') {
+    if (game.phase === 'listening') getReady(); // the count and the take dropped
+    return adFirst(true);
+  }
+  if (what === 'blocked' && game.phase === 'playing') toast(TEXT.tapYouTube);
+  adFirst(false);
+}
+
+/** Ready waits while YouTube's ad plays first. */
+function adFirst(on) {
+  game.adFirst = on;
+  $('ready').disabled = on;
+  setText($('ready'), on ? TEXT.adFirst : TEXT.ready);
 }
 
 async function start() {
@@ -760,7 +784,8 @@ function getReady() {
 
 /** Ready (its button, or Space): the count starts at once (`countIn`; with the beat not in yet, the moment it is). */
 function ready() {
-  if (game.phase !== 'ready' || !game.guess) return;
+  if (game.phase !== 'ready' || !game.guess || game.adFirst) return;
+  game.player?.allow?.(); // inside the tap: YouTube's go-ahead, so the song plays by itself after the Turn on a phone too (embed.js)
   setText($('listening-text'), TEXT.getReady);
   setPhase('listening');
   countIn(game.guess);
@@ -786,11 +811,23 @@ function dropTake() {
   game.take = null;
 }
 
-/** The recording under way, kept as the Guess's Your line. */
+/** The recording under way, kept as the Guess's Your line, with the frames it's lined up against (`placed`). */
 function keepTake(guess) {
   const take = game.take;
   game.take = null;
-  if (take) guess.recording = take.stop().then(blob => blob && { blob, started: take.started });
+  const mic = game.mic.slice();
+  if (take) guess.recording = take.stop().then(blob => blob && { blob, started: take.started, window: take.window, mic });
+}
+
+/**
+ * Where Your line starts on the page's clock, as yam's Mac lays it (TAKE.lag; yam, 2026-12-17, on the iPhone: "the
+ * melody lines are not in sync(duet) when it plays."): the recorder's own start, set by the take's own sound against
+ * the frames the mic gave (`takeLag`, once per take; a take that won't line up is taken as a Mac's). Decoded `clip`:
+ * the recording's samples.
+ */
+function placed(take, clip = null) {
+  if (take.lag === undefined && clip) take.lag = takeLag(clip.buffer.getChannelData(0), clip.buffer.sampleRate, take.mic ?? [], take.started, take.window);
+  return take.started - (take.lag ?? TAKE.lag) + TAKE.lag;
 }
 
 /**
@@ -1149,7 +1186,7 @@ async function playYours() {
   if (game.guess !== guess || !ON.includes(game.phase)) return;
   endDuet();
   if (game.player.playing) game.player.pause().catch(fail);
-  const from = take.started == null || !guess.turn ? 0 : (guess.turn.open ?? guess.turn.start) - BEFORE_LINE - take.started; // yam may come in before the singer
+  const from = take.started == null || !guess.turn ? 0 : (guess.turn.open ?? guess.turn.start) - BEFORE_LINE - placed(take); // yam may come in before the singer
   game.tone.playClip(clip, from).then(renderTone);
   renderTone();
 }
@@ -1204,9 +1241,9 @@ async function duetClip(guess) {
     guess.duet = null;
     throw err;
   }
-  const turn = guess.turn;
-  const from = Math.max(0, (turn.open ?? turn.start) - BEFORE_LINE - take.started); // Your line's second it starts from
-  return { ...clip, from, at: duetAt(checked.turn.lay, turn.start, take.started, from) }; // …and the song's then
+  const turn = guess.turn, started = placed(take, clip);
+  const from = Math.max(0, (turn.open ?? turn.start) - BEFORE_LINE - started); // Your line's second it starts from
+  return { ...clip, from, at: duetAt(checked.turn.lay, turn.start, started, from), lag: take.lag }; // …and the song's then
 }
 
 /**
@@ -1226,7 +1263,8 @@ async function layDuet(guess) {
   if (!clip || game.guess !== guess || guess.checking !== checking || !ON.includes(game.phase)) return;
   if (game.tone.playing || game.tone.replaying) return;
   game.player.overlay(clip);
-  console.info(`Duet, "${guess.track.title}": your line from its ${clip.from.toFixed(2)} s at the song's ${clip.at.toFixed(2)} s, ${(clip.at - startMs(guess) / 1000).toFixed(2)} s into the play`);
+  const lag = clip.lag == null ? `not lined up: laid as a Mac's, ${Math.round(TAKE.lag * 1000)} ms` : `${Math.round(clip.lag * 1000)} ms, laid as a Mac's ${Math.round(TAKE.lag * 1000)}`;
+  console.info(`Duet, "${guess.track.title}": your line from its ${clip.from.toFixed(2)} s at the song's ${clip.at.toFixed(2)} s, ${(clip.at - startMs(guess) / 1000).toFixed(2)} s into the play (its recording off its start by ${lag})`);
 }
 
 const duetOn = () => !!game.player?.clip && game.player.playing;
