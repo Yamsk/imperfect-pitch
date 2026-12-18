@@ -15,7 +15,8 @@ import { readReveal, readTurn, turnStart, turnLength, turnPlan, duetAt, TEMPO_FR
 import { SCORE, inScale, lineOf, stepsOf, scoreTurn } from './lib/score.js';
 import { Queue } from './lib/ahead.js';
 import { Waits, Bar } from './lib/progress.js';
-import { Tone, clipOf, noteFor, takeLag, TAKE } from './lib/tone.js';
+import { Tone, clipOf, levelClip, noteFor, takeLag, LINE, TAKE } from './lib/tone.js';
+import { playedLine } from './lib/loudness.js';
 import { Scorecard } from './lib/card.js';
 import { Burst } from './lib/burst.js';
 import { Sfx } from './lib/sfx.js';
@@ -76,9 +77,9 @@ const store = {
 const settings = { playlist: '', yearFrom: '', yearTo: '', genre: '', artist: '', pool: 'known', preroll: 1, gate: 0.01, micId: '', camId: '', title: TEXT.title, volumes: { song: 1, line: 1 }, ...store.get('settings', {}) };
 if (settings.camId === 'off') settings.camId = ''; // stored while the Cam could be off: it's always on now
 delete settings.check; // stored while there were Melody check modes: Whole line is the only one now
-const saveSettings = () => {
+const saveSettings = ({ ahead = true } = {}) => {
   store.set('settings', settings);
-  prefetchSoon(); // other filters: other Guesses ahead
+  if (ahead) prefetchSoon(); // other filters: other Guesses ahead
 };
 const seen = new Set(store.get('seen', []));
 // How long each kind of wait takes in this browser, learnt, for the Progress bars (progress.js; yam, 2026-12-16: "also
@@ -186,9 +187,12 @@ function bindSetup() {
     el.value = settings[name];
     el.addEventListener('input', () => {
       settings[name] = el.value.trim();
-      saveSettings();
+      saveSettings({ ahead: false });
       renderFilters();
     });
+    // the Guesses ahead once it's typed (Return, Done, or leaving it), not for every letter (yam, 2026-12-18: the phone
+    // asked for "blonde redh"'s songs, a pause mid-name, and picked from them)
+    el.addEventListener('change', () => prefetchSoon());
   }
   // the years are typed: no button a decade (yam, 2026-12-16: "remove the buttons for each "60s" "70s" etc. just type manually.")
   for (const b of $('pool').children) {
@@ -527,6 +531,7 @@ async function prepare(song) {
   const lyrics = parseLyrics(synced, { title: track.title, artist: track.mainArtist });
   if (!lyrics) {
     release(track, { pulled: !stored }); // no sung line to show
+    songStore.miss(song);
     return null;
   }
   if (!originals[spanKey(openingSpan(lyrics.lines, lyrics.first))] && (await songStore.readerNow()) == null) return null;
@@ -551,16 +556,21 @@ const makeGuess = (track, { lines, first }, catalogKey = null, { originals = {},
 /** The videos the Guesses hold, on screen and picked ahead: a pick never lets one go (its file would go from under it). */
 const held = () => new Set([game.guess, ...game.ahead.map(a => a.guess)].filter(Boolean).map(g => g.track.video));
 
-/** A Guess for the filters: never one of this Game's, or one picked ahead (`also`). */
-async function pickGuess(also = []) {
+/**
+ * A Guess for the filters (`filters`, the ones it's picked for): never one of this Game's, or one picked ahead (`also`).
+ * Once they've changed (a name still being typed), it tries no more songs for them.
+ */
+async function pickGuess(also = [], filters = filtersKey()) {
+  const live = () => filtersKey() === filters;
   if (DEMO) {
     const track = DEMO_TRACKS[game.demo++ % DEMO_TRACKS.length];
     return makeGuess(track, parseLyrics(track.synced, track));
   }
   const played = also.length ? new Set([...game.played, ...also]) : game.played;
-  const catalog = await catalogFor();
-  const filters = playlistAsked(settings.playlist) ? { pool: settings.pool } : settings; // a Playlist's songs: no years to keep to
-  const found = await pickTrack({ catalog, filters, prepare, discard: f => release(f.track, { pulled: !f.stored }), keep: held(), seen, played });
+  if (!live()) return null;
+  const [catalog, missed] = await Promise.all([catalogFor(), songStore.missed()]);
+  const kept = playlistAsked(settings.playlist) ? { pool: settings.pool } : settings; // a Playlist's songs: no years to keep to
+  const found = await pickTrack({ catalog, filters: kept, prepare, discard: f => release(f.track, { pulled: !f.stored }), keep: held(), seen, played, missed, live });
   return found && makeGuess(found.track, found.lyrics, found.song?.key, found);
 }
 
@@ -573,6 +583,9 @@ async function pickGuess(also = []) {
 const AHEAD = 3;
 const lookups = new Queue(1); // one Original lookup at a time, the Guess on screen first (ahead.js)
 
+/** The songs the Guesses picked ahead hold (their Tracks and catalog songs): no pick takes them again. */
+const pickedAhead = () => game.ahead.flatMap(a => (a.guess ? [a.guess.track.id, a.guess.catalogKey] : [])).filter(Boolean);
+
 /** Keeps AHEAD Guesses picked for the filters, one pick after another (each knows the ones before it). */
 function prefetch() {
   const filters = filtersKey();
@@ -583,7 +596,7 @@ function prefetch() {
     const u = { filters, guess: null };
     u.promise = before.catch(() => null).then(() => {
       u.since = performance.now(); // its pick's start, for the Progress bar
-      return pickGuess(game.ahead.flatMap(a => (a.guess ? [a.guess.track.id, a.guess.catalogKey] : [])).filter(Boolean));
+      return pickGuess(pickedAhead(), filters);
     });
     u.promise.then(guess => {
       u.guess = guess;
@@ -617,13 +630,15 @@ function prefetchSoon() {
 
 /**
  * The next Guess: the first picked ahead for these filters (dropping any for others), else one picked now. since =
- * when its pick started, for the Progress bar (one begun ahead shows how far along it is).
+ * when its pick started, for the Progress bar (one begun ahead shows how far along it is). One ahead that came back
+ * with nothing (its filters changed while it picked and then came back, or every song it tried was missed) is picked
+ * again now, past the songs missed since.
  */
 function upcoming() {
   const filters = filtersKey();
   while (game.ahead.length) {
     const u = game.ahead.shift();
-    if (u.filters === filters) return { promise: u.promise.catch(() => pickGuess()), since: u.since };
+    if (u.filters === filters) return { promise: u.promise.then(guess => guess ?? pickGuess(pickedAhead()), () => pickGuess(pickedAhead())), since: u.since };
     u.promise.then(drop, () => {});
   }
   const since = performance.now(), promise = pickGuess();
@@ -831,6 +846,20 @@ function keepTake(guess) {
 function placed(take, clip = null) {
   if (take.lag === undefined && clip) take.lag = takeLag(clip.buffer.getChannelData(0), clip.buffer.sampleRate, take.mic ?? [], take.started, take.window);
   return take.started - (take.lag ?? TAKE.lag) + TAKE.lag;
+}
+
+/**
+ * Your line decoded (`decode`: on the AudioContext it plays on) and brought to `target` LUFS (`levelClip`), its level
+ * read where yam sang: the frames that heard a note, each the analyser's window up to its time, placed in the
+ * recording by the take's own sound (`placed`).
+ */
+async function yourLine(decode, take, target) {
+  const clip = await decode(take.blob);
+  if (take.started == null) return levelClip(clip, { target });
+  placed(take, clip);
+  const lag = take.lag ?? TAKE.lag, window = take.window ?? 2048 / 48000;
+  const sung = (take.mic ?? []).filter(f => f.midi != null).map(f => [f.t - take.started + lag - window, f.t - take.started + lag]);
+  return levelClip(clip, { target, sung });
 }
 
 /**
@@ -1178,7 +1207,7 @@ async function playYours() {
   }
   const take = await guess.recording;
   if (!take) return toast(TEXT.noRecording);
-  guess.clip ??= game.tone.decode(take.blob);
+  guess.clip ??= yourLine(blob => game.tone.decode(blob), take, LINE.alone); // alone: no song to go by
   let clip;
   try {
     clip = await guess.clip;
@@ -1234,9 +1263,11 @@ async function playDuet() {
  * no Line check or no recording; throws when the recording can't be read.
  */
 async function duetClip(guess) {
-  const [checked, take] = await Promise.all([guess.checking ?? null, guess.recording ?? null]);
+  const [checked, take, original] = await Promise.all([guess.checking ?? null, guess.recording ?? null, guess.original?.catch(() => null) ?? null]);
   if (!checked?.turn || !take || take.started == null) return null;
-  guess.duet ??= clipOf(game.player.wake(), take.blob);
+  // as loud as the song's line as YouTube plays it (the Original's `loudness`, read with it since 2026-12-18; one read
+  // before: where yam's Duets sat)
+  guess.duet ??= yourLine(blob => clipOf(game.player.wake(), blob), take, playedLine(original?.loudness) ?? LINE.alone);
   let clip;
   try {
     clip = await guess.duet;
