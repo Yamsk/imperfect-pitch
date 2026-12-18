@@ -24,6 +24,7 @@ import { openMic, openSynth, listen, level, micDevices, record, audioSession } f
 import { openCam, camDevices } from './lib/cam.js';
 import { Trail, Piano } from './lib/viz.js';
 import { Embed, REFUSED, STATE } from './lib/embed.js';
+import { faderAt } from './lib/fader.js';
 import { HOME, CARRY, isAddress, carryIn, carryOut } from './lib/address.js';
 import { DEMO_TRACKS, DemoPlayer, demoOriginal } from './lib/demo.js';
 import { Store, findReader, spanKey } from './lib/store.js';
@@ -46,6 +47,7 @@ const SYNTH = params.get('demo') === 'synth'; // …and a synthetic singer in pl
 // On the Mac, the page is its server's (localhost), which reads the songs the Store hasn't got and keeps the Turns; away
 // from it (the phone: GitHub Pages), the Mac's Reader through its Tunnel does the reading, when the Mac is on.
 const LOCAL = location.hostname === HOME;
+const PORTRAIT = matchMedia('(max-aspect-ratio: 5 / 6)'); // a phone held up: YouTube's box under the stage, the Volumes beside it (style.css)
 const NO_HIST = new Array(12).fill(0);
 const PATIENCE = 150; // ms the Reveal waits for its Original before it says it's still looking
 const ON = ['playing', 'judged']; // the phases the track is on in: from Play to the next Guess
@@ -128,7 +130,7 @@ function setPhase(phase) {
   game.phase = phase;
   stage.dataset.phase = phase;
   stage.dataset.screen = phase === 'setup' ? 'setup' : 'game';
-  for (const el of stage.querySelectorAll('[data-phases]')) el.classList.toggle('shown', el.dataset.phases.split(' ').includes(phase));
+  for (const el of document.querySelectorAll('[data-phases]')) el.classList.toggle('shown', el.dataset.phases.split(' ').includes(phase)); // the page's: the Volumes leave the stage on a phone
   if (!PLAYABLE.includes(phase) && game.tone.sounding) {
     game.tone.stop();
     renderTone();
@@ -345,6 +347,7 @@ function ensurePlayer() {
 function openYouTube() {
   $('start').disabled = true;
   $('youtube').hidden = false;
+  dockVolumes();
   const make = () => {
     const player = new YT.Player('youtube-player', {
       width: '100%', height: '100%',
@@ -1487,12 +1490,20 @@ function frame(now) {
 }
 
 /**
- * The Volumes (yam, 2026-12-16: "also add volumes for when the song is playing(2, original and user)"): the song's and Your line's, a slider each over the chart while the song plays; kept per browser.
+ * The Volumes (yam, 2026-12-16: "also add volumes for when the song is playing(2, original and user)"): the song's and
+ * Your line's, a fader each over the chart while the song plays; kept per browser. Drawn by the page and moved by a
+ * press anywhere on one, to where it's pressed, then following (yam, 2026-12-17, on the iPhone: "the volume bars are
+ * broken on the phone, too small.": an iPhone drew its own fader there, out of its box, and moves its own only from
+ * the knob). The range input in each keeps the level and the keys (Tab, the arrows); a press never hands it the keys.
  */
 function bindVolumes() {
   for (const [name, el] of [['song', $('volume-song')], ['line', $('volume-line')]]) {
+    const label = el.closest('label'), fader = label.querySelector('.fader');
+    const draw = () => label.style.setProperty('--v', el.value);
     el.value = settings.volumes[name];
+    draw();
     el.addEventListener('input', () => {
+      draw();
       settings.volumes = { ...settings.volumes, [name]: Number(el.value) };
       game.player?.setVolume(settings.volumes);
     });
@@ -1500,7 +1511,43 @@ function bindVolumes() {
       saveSettings();
       el.blur(); // the keys go back to the game
     });
+    label.addEventListener('click', event => event.preventDefault()); // a label's own click would hand the input the keys
+    label.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      try {
+        label.setPointerCapture(event.pointerId); // it follows off the fader too
+      } catch { /* a pointer already gone: it follows while over it */ }
+      label.classList.add('held');
+      const to = e => {
+        const at = faderAt(fader.getBoundingClientRect(), e.clientX, e.clientY);
+        if (at == null || at === Number(el.value)) return;
+        el.value = at;
+        el.dispatchEvent(new Event('input'));
+      };
+      const done = () => {
+        for (const [type, fn] of [['pointermove', to], ['pointerup', done], ['pointercancel', done]]) label.removeEventListener(type, fn);
+        label.classList.remove('held');
+        el.dispatchEvent(new Event('change'));
+      };
+      to(event);
+      label.addEventListener('pointermove', to);
+      label.addEventListener('pointerup', done);
+      label.addEventListener('pointercancel', done);
+    });
   }
+  PORTRAIT.addEventListener('change', dockVolumes);
+}
+
+/**
+ * The Volumes on a phone held up (a portrait window, YouTube's box under the stage): out of the stage, either side of
+ * the box, lying down and as long as the room there lets them (~90-100 px to move along on an iPhone, ~45 on the chart's
+ * edge; yam, 2026-12-17: "the volume bars are broken on the phone, too small."). Anywhere else, on the chart's edge.
+ */
+function dockVolumes() {
+  const volumes = $('volumes'), docked = PORTRAIT.matches && !$('youtube').hidden;
+  if (docked && volumes.parentElement !== document.body) $('youtube').after(volumes);
+  else if (!docked && volumes.parentElement === document.body) $('screen').append(volumes);
 }
 
 function bindRound() {

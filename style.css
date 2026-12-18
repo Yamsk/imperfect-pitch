@@ -68,9 +68,44 @@ body:has(> .youtube:not([hidden])) #stage { height: min(100dvh, calc((100vw - va
 #stage[data-screen='setup'] ~ .youtube { opacity: 0; scale: 0.9; pointer-events: none; }
 @media (max-aspect-ratio: 5 / 6) {
   :root { --youtube-h: clamp(56px, 10dvh, 96px); --youtube-w: calc(var(--youtube-h) * 16 / 9); --youtube-gap: 8px; }
-  body:has(> .youtube:not([hidden])) { flex-direction: column; }
+  body:has(> .youtube:not([hidden])) { display: grid; grid-template: auto var(--youtube-h) / 1fr var(--youtube-w) 1fr; align-content: center; }
   body:has(> .youtube:not([hidden])) #stage { height: min(calc(100dvh - var(--youtube-h) - var(--youtube-gap)), calc(100vw * 16 / 9)); }
-  .youtube { border-radius: 10px; }
+  body:has(> .youtube:not([hidden])) > #stage { grid-column: 1 / -1; justify-self: center; }
+  .youtube { grid-area: 2 / 2; border-radius: 10px; }
+  /* The Volumes on a phone (app.js `dockVolumes`; yam, 2026-12-17: "the volume bars are broken on the phone, too
+     small."): either side of YouTube's box, lying down, as long as the room there lets them (~90-100 px to move
+     along on an iPhone; ~45 on the chart's edge), each pressed anywhere on its side, the box's height. */
+  body > .volumes {
+    position: relative;
+    inset: auto;
+    grid-area: 2 / 1 / 3 / -1;
+    align-self: stretch; /* the row's height (the page centres the rest) */
+    justify-content: space-between;
+    gap: 0;
+    padding: 0 var(--dock-edge);
+    background: none;
+    transform-origin: center;
+    --dock-edge: 12px;
+    --dock-gap: 10px;
+  }
+  body > .volumes.shown { pointer-events: none; } /* YouTube's box between them takes its own taps */
+  body > .volumes.shown label { pointer-events: auto; }
+  body > .volumes label {
+    --knob: 22px;
+    grid-template-rows: auto auto;
+    align-content: center;
+    justify-items: stretch;
+    gap: 10px;
+    width: calc((100vw - var(--youtube-w)) / 2 - var(--dock-edge) - var(--dock-gap));
+  }
+  body > .volumes .fader {
+    width: auto;
+    height: 6px;
+    margin: 0 calc(var(--knob) / 2);
+    background: linear-gradient(to right, var(--fill) calc(var(--v) * 100%), rgb(255 255 255 / 0.2) 0);
+  }
+  body > .volumes .fader::after { left: calc(var(--v) * 100%); bottom: 50%; box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); }
+  body > .volumes [data-text] { order: -1; font-size: 13px; text-align: center; }
 }
 
 /* ---- backdrop: the album art, blurred and dimmed, over a quiet gradient ---- */
@@ -375,32 +410,67 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 .screen.shake { animation: shake 0.42s ease-out; }
 #trail { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* The Volumes (yam, 2026-12-16: "also add volumes for when the song is playing(2, original and user)"): two faders on the chart's right edge, the part the trail keeps clear, the song's white
-   like the singer's line and Your line's gold like yours; only while the song plays, and after. */
+   like the singer's line and Your line's gold like yours; only while the song plays, and after. Drawn by the page (a
+   track, filled up to the level, and a knob), never by the browser: an iPhone drew its own there, its knobs bigger than
+   the box and its tracks through the names (yam, 2026-12-17, on the iPhone: "the volume bars are broken on the phone,
+   too small."). A press anywhere on one takes it there and it follows (app.js `bindVolumes`, lib/fader.js; an iPhone's
+   own moves only from its knob); the range input in each keeps the level and the keys (Tab, the arrows). On a phone
+   they lie beside YouTube's box (below). */
 .volumes {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
   display: flex;
-  gap: 1.2cqw;
-  padding: 0.9cqh 2.2cqw 0.7cqh 5cqw;
+  gap: 0.6cqw;
+  padding: 0.4cqh 1.6cqw 0.5cqh 5cqw;
   background: linear-gradient(to left, rgb(0 0 0 / 0.5) 55%, transparent);
   transform-origin: right center;
 }
-.volumes label { display: grid; grid-template-rows: 1fr auto; justify-items: center; gap: 0.4cqh; min-height: 0; }
-.volumes input {
-  width: 2.4cqh;
-  height: 100%;
+.volumes label {
+  --v: 1; /* the level, 0-1 (app.js) */
+  --fill: var(--ink);
+  --knob: 1.7cqh;
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  gap: 0.3cqh;
+  width: 3.4cqh; /* where a press takes it: wider than it's drawn */
   min-height: 0;
-  margin: 0;
-  writing-mode: vertical-lr;
-  direction: rtl; /* up = louder */
-  accent-color: var(--ink);
   cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
-.volumes .line input { accent-color: var(--lock); }
-.volumes span { color: var(--dim); font-size: 1.15cqh; font-weight: 700; line-height: 1; }
-.volumes .line span { color: var(--lock); }
+.volumes .line { --fill: var(--lock); }
+.volumes input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.fader {
+  position: relative;
+  width: 0.6cqh;
+  min-height: 0;
+  margin: calc(var(--knob) / 2) 0;
+  border-radius: 999px;
+  background: linear-gradient(to top, var(--fill) calc(var(--v) * 100%), rgb(255 255 255 / 0.2) 0);
+}
+.fader::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--v) * 100%);
+  width: var(--knob);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--fill);
+  box-shadow: 0 0.2cqh 0.6cqh rgb(0 0 0 / 0.5);
+  translate: -50% 50%;
+  transition: scale 0.3s var(--spring);
+}
+.volumes .held .fader::after { scale: 1.3; }
+.volumes label:has(input:focus-visible) .fader { outline: 2px solid var(--fill); outline-offset: 3px; }
+.volumes [data-text] { color: var(--dim); font-size: 1.15cqh; font-weight: 700; line-height: 1; }
+.volumes .line [data-text] { color: var(--lock); }
 .note {
   position: absolute;
   top: 0.5cqh;

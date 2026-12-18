@@ -103,9 +103,9 @@
         <div class="screen" id="screen">
           <canvas id="trail"></canvas>
           <div class="note" id="note-name"></div>
-          <div class="volumes" data-phases="playing judged">
-            <label class="song"><input type="range" id="volume-song" min="0" max="1" step="0.01" data-label="volumeSong"><span data-text="song"></span></label>
-            <label class="line"><input type="range" id="volume-line" min="0" max="1" step="0.01" data-label="volumeLine"><span data-text="you"></span></label>
+          <div class="volumes" id="volumes" data-phases="playing judged">
+            <label class="song"><input type="range" id="volume-song" min="0" max="1" step="0.01" data-label="volumeSong"><span class="fader"></span><span data-text="song"></span></label>
+            <label class="line"><input type="range" id="volume-line" min="0" max="1" step="0.01" data-label="volumeLine"><span class="fader"></span><span data-text="you"></span></label>
           </div>
         </div>
         <div class="piano" id="piano"></div>
