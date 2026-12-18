@@ -24,7 +24,7 @@ import { Metronome } from './lib/metronome.js';
 import { openMic, openSynth, listen, level, micDevices, record, audioSession } from './lib/audio.js';
 import { openCam, camDevices } from './lib/cam.js';
 import { Trail, Piano } from './lib/viz.js';
-import { Embed, REFUSED, STATE } from './lib/embed.js';
+import { Embed, REFUSED, STATE, fixedLevel } from './lib/embed.js';
 import { faderAt } from './lib/fader.js';
 import { HOME, CARRY, isAddress, carryIn, carryOut } from './lib/address.js';
 import { DEMO_TRACKS, DemoPlayer, demoOriginal } from './lib/demo.js';
@@ -1528,6 +1528,7 @@ function frame(now) {
  * the knob). The range input in each keeps the level and the keys (Tab, the arrows); a press never hands it the keys.
  */
 function bindVolumes() {
+  $('volume-song').closest('label').hidden = fixedLevel(navigator); // an iPhone's YouTube keeps its own level: no Song fader (yam, 2026-12-18: "yes hide.")
   for (const [name, el] of [['song', $('volume-song')], ['line', $('volume-line')]]) {
     const label = el.closest('label'), fader = label.querySelector('.fader');
     const draw = () => label.style.setProperty('--v', el.value);

@@ -106,6 +106,7 @@ body:has(> .youtube:not([hidden])) #stage { height: min(100dvh, calc((100vw - va
   }
   body > .volumes .fader::after { left: calc(var(--v) * 100%); bottom: 50%; box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); }
   body > .volumes [data-text] { order: -1; font-size: 13px; text-align: center; }
+  body > .volumes .line { margin-left: auto; } /* alone (no Song fader on an iPhone): still right of YouTube's box */
 }
 
 /* ---- backdrop: the album art, blurred and dimmed, over a quiet gradient ---- */
@@ -445,6 +446,7 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
   -webkit-tap-highlight-color: transparent;
 }
 .volumes .line { --fill: var(--lock); }
+.volumes label[hidden] { display: none; } /* the Song fader on an iPhone, whose YouTube keeps its own level (app.js) */
 .volumes input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
 .fader {
   position: relative;
