@@ -9,7 +9,7 @@
 import { TEXT } from './text.js';
 import { pickTrack } from './lib/tracks.js';
 import { PLAYLISTS, listedPlaylist, playlistAsked } from './lib/playlists.js';
-import { parseLrc, openingLine, opening, openingSpan, lineAt } from './lib/lrc.js';
+import { parseLrc, openingLine, openingUntil, openingSpan, lineAt } from './lib/lrc.js';
 import { Tracker, PITCH_NAMES, pitchClass, tonicName, transposeKey } from './lib/key.js';
 import { readReveal, readTurn, turnStart, turnLength, turnPlan, duetAt, TEMPO_FROM } from './lib/reveal.js';
 import { SCORE, inScale, lineOf, stepsOf, scoreTurn } from './lib/score.js';
@@ -29,7 +29,7 @@ import { Embed, REFUSED, STATE, fixedLevel } from './lib/embed.js';
 import { faderAt } from './lib/fader.js';
 import { HOME, CARRY, isAddress, carryIn, carryOut } from './lib/address.js';
 import { DEMO_TRACKS, DemoPlayer, demoOriginal } from './lib/demo.js';
-import { Store, findReader, lineFor, spanKey } from './lib/store.js';
+import { Store, findReader, lineFor, spanKey, storedSpan } from './lib/store.js';
 
 // The game's one address is localhost: YouTube's player refuses songs to a page at an IP address (address.js). Opened at
 // one, the page moves there with its settings and Seen songs; there, it takes them in once (only the ones it hasn't).
@@ -78,7 +78,12 @@ const store = {
     try { localStorage.setItem(`keygame.${name}`, JSON.stringify(value)); } catch { /* storage off: nothing sticks */ }
   },
 };
-const settings = { playlist: '', yearFrom: '', yearTo: '', genre: '', artist: '', pool: 'known', preroll: 1, gate: 0.01, micId: '', camId: '', title: TEXT.title, volumes: { song: 1, line: 1 }, ...store.get('settings', {}) };
+// The looks (yam, 2026-12-19: "actually i also liked candy. so lets build candy + d. and maybe we can add theme dropdown so i
+// can switch on phone to see which is better."): the first is the page as it was. Picked on setup (Theme), kept with the
+// settings; the page's <head> sets the kept one before the first paint (`applyTheme` the rest).
+const THEMES = ['classic', 'candy', 'device'];
+const settings = { playlist: '', yearFrom: '', yearTo: '', genre: '', artist: '', pool: 'known', preroll: 1, gate: 0.01, micId: '', camId: '', title: TEXT.title, volumes: { song: 1, line: 1 }, theme: THEMES[0], ...store.get('settings', {}) };
+if (!THEMES.includes(settings.theme)) settings.theme = THEMES[0];
 if (settings.camId === 'off') settings.camId = ''; // stored while the Cam could be off: it's always on now
 delete settings.check; // stored while there were Melody check modes: Whole line is the only one now
 const saveSettings = ({ ahead = true } = {}) => {
@@ -232,6 +237,14 @@ function bindSetup() {
     store.set('settings', settings);
     openCamera();
   });
+  const theme = $('theme');
+  theme.replaceChildren(...THEMES.map(name => Object.assign(document.createElement('option'), { value: name, textContent: TEXT.themes[name] })));
+  theme.value = settings.theme;
+  theme.addEventListener('change', () => {
+    settings.theme = theme.value;
+    store.set('settings', settings);
+    applyTheme();
+  });
   $('forget').addEventListener('click', () => {
     seen.clear();
     store.set('seen', []);
@@ -253,6 +266,18 @@ function bindSetup() {
       title.blur();
     }
   });
+}
+
+/**
+ * The look picked (`settings.theme`, THEMES): on the page (`data-theme`, style.css), in Safari's bars (theme-color: the
+ * page's own background), the chart's colours read again (viz.js), and the lyric fitted again in its letters.
+ */
+function applyTheme() {
+  document.documentElement.dataset.theme = settings.theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(document.body).backgroundColor);
+  trail.colors = null;
+  fitLyric();
+  document.fonts?.ready.then(() => fitLyric());
 }
 
 function renderSetup() {
@@ -557,7 +582,11 @@ function release(track, { pulled = true } = {}) {
 // catalogKey: the catalog song it was picked from, so the picks after it (and the Game) leave that out before making a
 // Track of it again (pickTrack's `song`)
 // originals = the song's Originals in the Store, by their span (`spanKey`); stored = the song came from the Store
-const makeGuess = (track, { lines, first }, catalogKey = null, { originals = {}, stored = false } = {}) => ({ track, catalogKey, lines, first, opening: opening(lines, first), span: openingSpan(lines, first), originals, stored, key: null, verdict: null });
+// span: as its line was read when no Reader can read it again (`lineFor`), else the Opening's now (`OPENING`)
+const makeGuess = (track, { lines, first }, catalogKey = null, { originals = {}, stored = false } = {}) => {
+  const span = first.span ?? openingSpan(lines, first);
+  return { track, catalogKey, lines, first, opening: openingUntil(lines, first, span.end), span, originals, stored, key: null, verdict: null };
+};
 
 /** The videos the Guesses hold, on screen and picked ahead: a pick never lets one go (its file would go from under it). */
 const held = () => new Set([game.guess, ...game.ahead.map(a => a.guess)].filter(Boolean).map(g => g.track.video));
@@ -714,12 +743,28 @@ function lookUpOriginal(guess, { now = false } = {}) {
             if (original) tookWait('original', since);
             return original;
           })
-          .catch(() => null);
+          .catch(() => null)
+          .then(original => original ?? (signal.aborted ? null : readBefore(guess)));
       },
       { first: now, key: guess },
     );
   }
   guess.original.then(o => { guess.loaded = o; }); // the Original once it's in, for what can't wait for it (the Turn's length)
+}
+
+/**
+ * A Guess whose Opening the Reader couldn't read (YouTube's bot check, its day's lookups used, the song gone) sings it
+ * as far as it was read before, when that's stored (2026-12-19: the 4 s rule, `OPENING`, made Openings longer than the
+ * ones read; `storedSpan`): its span and words go back to those, on screen too, and that Original is its. Else null.
+ */
+function readBefore(guess) {
+  const span = storedSpan(guess.lines, guess.first, guess.originals);
+  if (!span) return null;
+  guess.span = span;
+  guess.opening = openingUntil(guess.lines, guess.first, span.end);
+  if (game.guess === guess && $('lyric').dataset.mode === 'first') renderLyric(guess.opening, 'first');
+  console.info(`"${guess.track.title}": its Opening as far as it was read before, to ${span.end.toFixed(2)} s in the song (not read again now)`);
+  return guess.originals[spanKey(span)];
 }
 
 /**
@@ -783,7 +828,25 @@ function renderLyric(lines, mode) {
     });
   }
   el.replaceChildren(...paragraphs);
+  fitLyric(el);
   kick(el, 'swap');
+}
+
+/**
+ * The lyric's words made smaller till they fit their row (7cqh: two lines of them at their size), to `LYRIC.least` of
+ * it at most: an Opening can be three lines or more since 2026-12-19 (`OPENING`, yam: "take the next line and make the
+ * user sing that as well"), and a long line wraps. Measured on the layout (offsetHeight), so the words' rise doesn't
+ * count; again whenever the game's size changes (shown, a window resized) and once the font is in.
+ */
+const LYRIC = { least: 0.5, step: 0.05 };
+function fitLyric(el = $('lyric')) {
+  el.style.removeProperty('--fit');
+  if (!el.getClientRects().length) return; // not on screen: fitted when the game shows
+  const used = () => [...el.children].reduce((h, p) => h + p.offsetHeight + parseFloat(getComputedStyle(p).marginTop), 0);
+  for (let fit = 1; fit > LYRIC.least && used() > el.clientHeight + 1; ) {
+    fit = Math.max(LYRIC.least, fit - LYRIC.step);
+    el.style.setProperty('--fit', fit.toFixed(2));
+  }
 }
 
 /**
@@ -1641,9 +1704,14 @@ async function boot() {
   applyText();
   game.card = new Scorecard({ card: $('card'), game: $('game'), stage, flash: $('flash'), score: $('score'), burst: new Burst($('burst')), sfx: game.sfx, text: TEXT });
   bindSetup();
+  applyTheme();
   bindRound();
   bindVolumes();
   bindPiano();
+  // one zoom on an iPhone: Safari leaves a pinch to the user whatever the viewport says, but lets its gestures be refused
+  for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
+  new ResizeObserver(() => fitLyric()).observe($('game')); // the lyric's row: shown, or the window resized
+  document.fonts?.ready.then(() => fitLyric());
   setPhase('setup');
   renderSetup();
   if (!DEMO) openYouTube();

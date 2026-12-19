@@ -11,14 +11,32 @@
   --lock: #ffcf5c;
   --hit: #3fe08f;
   --miss: #ff5c74;
+  /* The chart's (viz.js `chartColors`): yours once the key's locked, the singer's line, a natural's and a sharp's row,
+     the names (the key's in --chart-key), the sung note's dot, the glow (0 = none), the letters. Each look sets its own. */
+  --you: var(--lock);
+  --singer: #ffffff;
+  --chart-key: var(--lock);
+  --chart-line: rgba(255,255,255,0.09);
+  --chart-faint: rgba(255,255,255,0.04);
+  --chart-label: rgba(255,255,255,0.42);
+  --chart-head: #ffffff;
+  --chart-glow: 1;
+  --chart-font: 'Bricolage Grotesque', system-ui, sans-serif;
   --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --out: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+/* The page is an app's, not a web page's (yam, 2026-12-19: "can we make the mobile version now much more tight? like
+   with a fixed zoom. more look like an app and less like web."): one zoom (a pinch: app.js; a double tap: manipulation;
+   a field's focus: the viewport's maximum-scale), no bounce, no tap flash, no callout or selection outside the fields. */
+html, body { height: 100%; margin: 0; touch-action: manipulation; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 body {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -29,6 +47,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input, select, output { font: inherit; color: inherit; }
+input { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
 button { cursor: pointer; }
 [hidden] { display: none !important; }
 
@@ -161,7 +180,7 @@ body:has(> .youtube:not([hidden])) #stage { height: min(100dvh, calc((100vw - va
 #stage[data-cam='on'] .cam::after { opacity: 1; }
 #stage[data-cam='on'] .art { height: 0; margin-bottom: -1.1cqh; opacity: 0; } /* the cover folds away: the Cam is the picture */
 #stage[data-cam='on'] .bar h1 { text-shadow: 0 0.2cqh 1.6cqh rgb(0 0 0 / 0.75); }
-#stage[data-cam='on'] :is(.icon, .score, .chips span) { background: rgb(10 9 16 / 0.45); }
+#stage[data-cam='on'] :is(.icon, .score, .look, .chips span) { background: rgb(10 9 16 / 0.45); }
 
 /* ---- header ---- */
 .bar {
@@ -239,6 +258,50 @@ body:has(> .youtube:not([hidden])) #stage { height: min(100dvh, calc((100vw - va
 .score .points { color: var(--lock); }
 .score.kick { animation: bump 0.5s var(--spring); }
 [data-screen="setup"] #to-setup, [data-screen="setup"] .score { visibility: hidden; }
+/* The look's picker (app.js THEMES; yam, 2026-12-19: "maybe we can add theme dropdown so i can switch on phone to see
+   which is better"): a pill in the bar's corner on setup, where the Score is in the game, so setup keeps its room (a
+   field of its own ran it past a phone's screen). The browser's own list opens from it. */
+.score, .look { grid-area: 1 / 3; }
+.look {
+  justify-self: end;
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 4.6cqh;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--dim);
+}
+.look svg { position: absolute; left: 1.3cqh; width: 2.1cqh; height: 2.1cqh; pointer-events: none; }
+.look::after {
+  content: '';
+  position: absolute;
+  right: 1.6cqh;
+  top: 50%;
+  width: 0.75cqh;
+  height: 0.75cqh;
+  border: solid currentColor;
+  border-width: 0 0.25cqh 0.25cqh 0;
+  translate: 0 -70%;
+  rotate: 45deg;
+  pointer-events: none;
+}
+.look select {
+  height: 100%;
+  padding: 0 3.6cqh 0 4.1cqh;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--ink);
+  font-size: 1.7cqh;
+  font-weight: 700;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+.look select option { background: #1b1828; color: #fff; }
+[data-screen="game"] .look { visibility: hidden; }
 
 /* ---- the two screens ---- */
 .setup, .game {
@@ -332,6 +395,7 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 .link:disabled { opacity: 0.4; cursor: default; }
 .help { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.2cqh 3cqw; margin: 0; font-size: 1.4cqh; line-height: 1.5; color: var(--dim); }
 .help span { white-space: nowrap; }
+@media (hover: none) and (pointer: coarse) { .help { display: none; } } /* the keys' help: a phone has no keys */
 
 /* ---- buttons ---- */
 .go {
@@ -390,9 +454,10 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 #track-title { font-size: 2.5cqh; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
 #track-artist { color: var(--dim); font-size: 1.6cqh; font-weight: 500; line-height: 1.2; }
 
-.lyric { align-self: center; width: 100%; text-align: center; transition: opacity 0.25s; }
-.lyric p { margin: 0; font-size: 2.5cqh; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
-.lyric p.after { margin-top: 0.6cqh; color: var(--dim); font-size: 1.7cqh; font-weight: 500; }
+/* At most its row (max-height): words that would run past it are made smaller (`--fit`, fitLyric in app.js). */
+.lyric { align-self: center; width: 100%; max-height: 100%; text-align: center; transition: opacity 0.25s; }
+.lyric p { margin: 0; font-size: calc(2.5cqh * var(--fit, 1)); font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
+.lyric p.after { margin-top: 0.6cqh; color: var(--dim); font-size: calc(1.7cqh * var(--fit, 1)); font-weight: 500; }
 .lyric[data-mode='first'] p::before { content: '\201C'; }
 .lyric[data-mode='first'] p::after { content: '\201D'; }
 .lyric[data-mode='sing'] p:first-child { color: var(--lock); }
@@ -445,7 +510,7 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-.volumes .line { --fill: var(--lock); }
+.volumes .line { --fill: var(--you); }
 .volumes label[hidden] { display: none; } /* the Song fader on an iPhone, whose YouTube keeps its own level (app.js) */
 .volumes input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
 .fader {
@@ -472,7 +537,7 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 .volumes .held .fader::after { scale: 1.3; }
 .volumes label:has(input:focus-visible) .fader { outline: 2px solid var(--fill); outline-offset: 3px; }
 .volumes [data-text] { color: var(--dim); font-size: 1.15cqh; font-weight: 700; line-height: 1; }
-.volumes .line [data-text] { color: var(--lock); }
+.volumes .line [data-text] { color: var(--you); }
 .note {
   position: absolute;
   top: 0.5cqh;
@@ -589,8 +654,8 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 .card .who { display: inline-flex; align-items: baseline; gap: 1cqw; line-height: 1; }
 .card .who b { font-size: 2.9cqh; font-weight: 800; letter-spacing: -0.03em; }
 .card .who small { color: var(--dim); font-size: 1.05cqh; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
-.card .yours b { color: var(--part-key); text-shadow: 0 0 2.2cqh rgb(255 207 92 / 0.55); }
-.card .theirs b { color: var(--ink); text-shadow: 0 0 2.2cqh rgb(255 255 255 / 0.4); }
+.card .yours b { color: var(--you); text-shadow: 0 0 2.2cqh rgb(255 207 92 / 0.55); }
+.card .theirs b { color: var(--singer); text-shadow: 0 0 2.2cqh rgb(255 255 255 / 0.4); }
 .card .keys > i { color: var(--dim); font-size: 1.35cqh; font-style: normal; font-weight: 700; }
 .card .part.in .yours { animation: pop 0.45s var(--spring) both; }
 .card .part.in .theirs { animation: flip 0.55s var(--spring) 0.18s both; }
@@ -974,4 +1039,226 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* ---- The looks (yam, 2026-12-19: "actually i also liked candy. so lets build candy + d. and maybe we can add theme
+   dropdown so i can switch on phone to see which is better."): Classic is everything above; Candy and Device are drawn
+   over it here, picked on setup (app.js THEMES: `data-theme` on the page). Every rule starts `:root[data-theme] #stage`
+   so it outranks the page's own (the Cam's `#stage[data-cam='on'] :is(…)` among them). ---- */
+
+/* Candy: chunky and round, a cream sheet under the Cam, white and yellow buttons with a bottom edge, Fredoka. You pink,
+   the singer blue, the key's notes yellow. */
+:root[data-theme='candy'] {
+  --bg: #fff6e9;
+  --ink: #2b1748;
+  --dim: #6b5b86;
+  --faint: #eadbc6;
+  --panel: #ffffff;
+  --listen: #ff4f8b;
+  --lock: #ffc531;
+  --you: #ff4f8b;
+  --singer: #2f8fea;
+  --hit: #12b886;
+  --miss: #ff4f6d;
+  --chart-key: #b86e00;
+  --chart-line: rgba(43,23,72,0.11);
+  --chart-faint: rgba(43,23,72,0.05);
+  --chart-label: rgba(43,23,72,0.62);
+  --chart-head: #2b1748;
+  --chart-glow: 0;
+  --chart-font: 'Fredoka', system-ui, sans-serif;
+  --confetti: #ffc531 #ff4f8b #4aa8ff #2ed3a0 #ff9f1c #ffffff; /* card.js `confettiOf` */
+  --edge: #e5d6c1; /* a white thing's bottom edge */
+  color-scheme: light;
+}
+:root[data-theme='candy'] body { background: var(--bg); font-family: 'Fredoka', system-ui, -apple-system, sans-serif; }
+:root[data-theme='candy'] #stage { color: var(--ink); }
+:root[data-theme='candy'] #stage .backdrop { background: var(--bg); }
+:root[data-theme='candy'] #stage .icon { border-radius: 1.5cqh; background: #fff; color: var(--ink); box-shadow: 0 0.5cqh 0 #cfc9e3; }
+:root[data-theme='candy'] #stage .look { background: #fff; color: var(--ink); box-shadow: 0 0.5cqh 0 #cfc9e3; }
+:root[data-theme='candy'] #stage .look select { color: #2b1748; }
+:root[data-theme='candy'] #stage .look select option { background: #fff; color: #2b1748; }
+:root[data-theme='candy'] #stage .score { background: var(--lock); color: var(--ink); box-shadow: 0 0.5cqh 0 #e08a00; }
+:root[data-theme='candy'] #stage .score .points { color: var(--ink); }
+:root[data-theme='candy'] #stage .chips span { background: #fff; color: var(--ink); box-shadow: 0 0.35cqh 0 #cfc9e3; }
+:root[data-theme='candy'] #stage[data-cam='on'] .bar h1 { color: #fff; }
+/* setup: over the Cam (dimmed) its words are white, the fields white with dark letters */
+:root[data-theme='candy'] #stage[data-cam='on'] .setup { --ink: #fff; --dim: rgb(255 255 255 / 0.86); color: #fff; }
+:root[data-theme='candy'] #stage .label { font-size: 1.5cqh; font-weight: 600; letter-spacing: 0.03em; text-transform: none; }
+:root[data-theme='candy'] #stage .setup input:not([type='range']), :root[data-theme='candy'] #stage .setup select { border: 0; border-radius: 1.6cqh; background: #fff; color: #2b1748; box-shadow: 0 0.45cqh 0 #d9cbe8; }
+:root[data-theme='candy'] #stage .setup input::placeholder { color: #8f82a6; }
+:root[data-theme='candy'] #stage .setup input:focus, :root[data-theme='candy'] #stage .setup select:focus { box-shadow: 0 0.45cqh 0 var(--listen); }
+:root[data-theme='candy'] #stage .setup select option { background: #fff; color: #2b1748; }
+:root[data-theme='candy'] #stage .seg button { border: 0; border-radius: 1.4cqh; background: #fff; color: #2b1748; box-shadow: 0 0.45cqh 0 #d9cbe8; }
+:root[data-theme='candy'] #stage .seg button.on { background: var(--lock); box-shadow: 0 0.45cqh 0 #e08a00; }
+:root[data-theme='candy'] #stage input[type='range'] { accent-color: var(--listen); }
+:root[data-theme='candy'] #stage .level { background: #fff; }
+/* the game: a cream sheet over the Cam's foot, the cover a sticker above it */
+:root[data-theme='candy'] #stage .game::before {
+  content: '';
+  position: absolute;
+  inset: 47.5cqh 0 0;
+  z-index: -1;
+  border-radius: 3.4cqh 3.4cqh 0 0;
+  background: var(--bg);
+  box-shadow: 0 -0.8cqh 2.4cqh rgb(43 23 72 / 0.16);
+}
+:root[data-theme='candy'] #stage .bar .cover { top: calc(47.5cqh - 1.8cqh - 13cqh); border-radius: 2cqh; outline: 0.5cqh solid #fff; box-shadow: 0 0.7cqh 0 rgb(43 23 72 / 0.22); }
+:root[data-theme='candy'] #stage .art { border-radius: 2.4cqh; outline: 0.6cqh solid #fff; box-shadow: 0 0.9cqh 0 var(--edge); }
+:root[data-theme='candy'] #stage #track-title { font-weight: 700; letter-spacing: 0; }
+:root[data-theme='candy'] #stage .lyric p { font-weight: 600; letter-spacing: 0; }
+:root[data-theme='candy'] #stage .lyric[data-mode='first'] p::before, :root[data-theme='candy'] #stage .lyric[data-mode='first'] p::after { color: var(--listen); }
+:root[data-theme='candy'] #stage .lyric[data-mode='sing'] p:first-child { color: #d81b60; }
+:root[data-theme='candy'] #stage .lock strong { padding: 0.2cqh 2.6cqw 0.3cqh; border-radius: 1.2cqh; background: var(--lock); color: var(--ink); text-shadow: none; box-shadow: 0 0.45cqh 0 #e08a00; }
+:root[data-theme='candy'] #stage .lock .diff { border-left-color: var(--faint); }
+:root[data-theme='candy'] #stage .screen { border-radius: 2cqh; background: #fff; box-shadow: 0 0.55cqh 0 var(--edge); }
+:root[data-theme='candy'] #stage .note { text-shadow: none; }
+:root[data-theme='candy'] #stage .volumes { background: linear-gradient(to left, rgb(255 255 255 / 0.92) 55%, transparent); }
+:root[data-theme='candy'] #stage .fader { background: linear-gradient(to top, var(--fill) calc(var(--v) * 100%), rgb(43 23 72 / 0.14) 0); }
+:root[data-theme='candy'] #stage .fader::after { box-shadow: 0 0.2cqh 0.5cqh rgb(43 23 72 / 0.35); }
+:root[data-theme='candy'] #stage .piano { border-radius: 1.6cqh; box-shadow: 0 0.55cqh 0 var(--edge); }
+:root[data-theme='candy'] #stage .key.white { background: #fff; color: var(--dim); }
+:root[data-theme='candy'] #stage .key.white + .key.white::after { background: rgb(43 23 72 / 0.1); }
+:root[data-theme='candy'] #stage .key.black { border-radius: 0 0 0.8cqh 0.8cqh; background: var(--ink); }
+:root[data-theme='candy'] #stage .key.in { color: var(--ink); }
+:root[data-theme='candy'] #stage .key .dot { background: #d81b60; }
+:root[data-theme='candy'] #stage .go { border-radius: 2.2cqh; background: var(--lock); color: var(--ink); font-weight: 700; letter-spacing: 0; box-shadow: 0 0.7cqh 0 #e08a00; }
+:root[data-theme='candy'] #stage .go:active { box-shadow: 0 0.25cqh 0 #e08a00; transform: translateY(0.45cqh); }
+:root[data-theme='candy'] #stage .ready { background: var(--lock); }
+:root[data-theme='candy'] #stage .judge button { border-radius: 2.2cqh; color: var(--ink); font-weight: 700; }
+:root[data-theme='candy'] #stage .judge .hit { background: #2ed3a0; box-shadow: 0 0.7cqh 0 #13a276; }
+:root[data-theme='candy'] #stage .judge .miss { background: #ff6b81; box-shadow: 0 0.7cqh 0 #d63d58; }
+:root[data-theme='candy'] #stage .tools > * { border-color: transparent; background: #fff; color: var(--ink); font-size: 1.6cqh; box-shadow: 0 0.45cqh 0 var(--edge); }
+:root[data-theme='candy'] #stage .tools > .shown:hover { color: var(--ink); border-color: transparent; }
+:root[data-theme='candy'] #stage .your-note.on, :root[data-theme='candy'] #stage .your-note.on.shown:hover { background: var(--listen); color: var(--ink); border-color: transparent; box-shadow: 0 0.45cqh 0 #c9245e; }
+:root[data-theme='candy'] #stage .card { --part-key: #ff4f8b; --part-line: #2ed3a0; --part-steps: #ffc531; }
+:root[data-theme='candy'] #stage .card .part { border-radius: 1.6cqh; background: #fff; box-shadow: 0 0.45cqh 0 var(--edge); }
+:root[data-theme='candy'] #stage .card .name { color: var(--dim); letter-spacing: 0.08em; }
+:root[data-theme='candy'] #stage .card .pts b { color: var(--ink); text-shadow: none; }
+:root[data-theme='candy'] #stage .card .meter { background: #f1e6d6; }
+:root[data-theme='candy'] #stage .card .meter i { box-shadow: inset 0 -0.4cqh 0 rgb(0 0 0 / 0.16); }
+:root[data-theme='candy'] #stage .card .who b { text-shadow: none; }
+:root[data-theme='candy'] #stage .card .apart { background: #f1e6d6; color: var(--ink); text-shadow: none; box-shadow: 0 0.4cqh 0 #e2d2bc; }
+:root[data-theme='candy'] #stage .card .apart[data-far='spot'] { background: #2ed3a0; box-shadow: 0 0.4cqh 0 #13a276; }
+:root[data-theme='candy'] #stage .card .apart[data-far='near'] { background: #ffb347; box-shadow: 0 0.4cqh 0 #e08a00; }
+:root[data-theme='candy'] #stage .card .apart[data-far='far'] { background: #ff6b81; box-shadow: 0 0.4cqh 0 #d63d58; }
+:root[data-theme='candy'] #stage .card .call { background: #fff; box-shadow: 0 0.55cqh 0 var(--edge); }
+:root[data-theme='candy'] #stage .card .call[data-grade] { background: var(--gbg, var(--g)); color: var(--ink); box-shadow: 0 0.7cqh 0 color-mix(in srgb, var(--g) 62%, #000); }
+:root[data-theme='candy'] #stage .card .call[data-grade='way'] { color: #fff; }
+:root[data-theme='candy'] #stage .card .word:not(:empty) + .total { border-left-color: rgb(43 23 72 / 0.25); }
+:root[data-theme='candy'] #stage .fly { color: var(--listen); text-shadow: 0 0.3cqh 0 #c9245e; }
+:root[data-theme='candy'] #stage .toast { background: #fff; color: var(--ink); box-shadow: 0 0.5cqh 0 var(--edge), 0 1cqh 3cqh rgb(43 23 72 / 0.2); }
+
+/* Device (yam: "lets try this ableton theme ... notice the colors and the shapes, more square and simplistic"): flat
+   greys, amber for what's on, square corners, small mono letters (JetBrains Mono; the song, the words and the Points in
+   Inter Tight), the song an orange clip. You orange, the singer teal. */
+:root[data-theme='device'] {
+  --bg: #1e1e1e;
+  --ink: #e6e6e6;
+  --dim: #9a9a9a;
+  --faint: #3f3f3f;
+  --panel: #3a3a3a;
+  --listen: #f59a3c;
+  --lock: #f2b33d;
+  --you: #f59a3c;
+  --singer: #4fa8b8;
+  --hit: #63b663;
+  --miss: #e0524d;
+  --chart-line: rgba(255,255,255,0.075);
+  --chart-faint: rgba(255,255,255,0.035);
+  --chart-label: #8a8a8a;
+  --chart-head: #e6e6e6;
+  --chart-glow: 0;
+  --chart-font: 'JetBrains Mono', ui-monospace, monospace;
+  --confetti: #f2b33d #4fa8b8 #63b663 #f59a3c #7b7fd6 #d4d4d4;
+}
+:root[data-theme='device'] body { background: #161616; font-family: 'JetBrains Mono', ui-monospace, monospace; }
+:root[data-theme='device'] #stage { color: var(--ink); }
+:root[data-theme='device'] #stage .backdrop { background: var(--bg); }
+:root[data-theme='device'] .youtube { border-radius: 2px; }
+:root[data-theme='device'] #stage :is(.icon, .score, .chips span, .art, .bar .cover, .go, .screen, .piano, .judge button, .tools > *, .toast, .card .part, .card .call, .card .apart, .card .meter, .card .meter i, .progress, .progress i, .level, .level i, .seg button, .setup input, .setup select, .dots i, .key .dot, .fader, .fader::after) { border-radius: 2px; }
+:root[data-theme='device'] #stage :is(.go, .piano, .judge button, .toast, .art, .bar .cover, .your-note.on, .card .meter i, .fader::after) { box-shadow: none; }
+:root[data-theme='device'] #stage :is(.lock strong, .card .pts b, .card .who b, .card .apart, .note, .fly) { text-shadow: none; }
+:root[data-theme='device'] #stage :is(#track-title, .lyric p, .lock strong, .card .total, .bar h1) { font-family: 'Inter Tight', system-ui, sans-serif; }
+:root[data-theme='device'] #stage .icon { background: #3a3a3a; color: #d4d4d4; }
+:root[data-theme='device'] #stage .look { border-radius: 2px; background: #3a3a3a; color: #d4d4d4; }
+:root[data-theme='device'] #stage .look select { color: #e6e6e6; font-weight: 600; }
+:root[data-theme='device'] #stage .look select option { background: #2b2b2b; color: #e6e6e6; }
+:root[data-theme='device'] #stage .score { padding: 0.4cqh 2.4cqw; background: #121212; box-shadow: inset 0 0 0 1px var(--faint); font-weight: 700; }
+:root[data-theme='device'] #stage .score .points { color: var(--ink); }
+:root[data-theme='device'] #stage .chips span { background: rgb(18 18 18 / 0.78); color: #b5b5b5; box-shadow: inset 0 0 0 1px #4a4a4a; }
+:root[data-theme='device'] #stage .art, :root[data-theme='device'] #stage .bar .cover { outline: 1px solid var(--faint); }
+:root[data-theme='device'] #stage .label { font-size: 1.35cqh; font-weight: 600; letter-spacing: 0; text-transform: none; }
+:root[data-theme='device'] #stage .setup input:not([type='range']), :root[data-theme='device'] #stage .setup select { border-color: var(--faint); background: #121212; color: var(--ink); }
+:root[data-theme='device'] #stage .setup input:focus, :root[data-theme='device'] #stage .setup select:focus { border-color: var(--lock); }
+:root[data-theme='device'] #stage .setup select option { background: #2b2b2b; }
+:root[data-theme='device'] #stage .seg button { border-color: transparent; background: #7f7f7f; color: #111; }
+:root[data-theme='device'] #stage .seg button.on { border-color: transparent; background: var(--lock); color: #111; }
+:root[data-theme='device'] #stage input[type='range'] { accent-color: var(--lock); }
+:root[data-theme='device'] #stage .level { background: #121212; }
+:root[data-theme='device'] #stage .level i { background: var(--hit); }
+:root[data-theme='device'] #stage .link { text-decoration: none; }
+/* the song: a clip, its name and the artist on one line */
+:root[data-theme='device'] #stage .track {
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-items: stretch;
+  align-items: center;
+  align-self: center;
+  gap: 2.4cqw;
+  height: 4cqh;
+  padding: 0 2.6cqw;
+  background: #f0a848;
+  color: #1a1a1a;
+  text-align: left;
+}
+:root[data-theme='device'] #stage #track-title { font-size: 2cqh; font-weight: 700; letter-spacing: 0; }
+:root[data-theme='device'] #stage #track-artist { color: #3d2a0e; font-size: 1.35cqh; font-weight: 600; }
+:root[data-theme='device'] #stage .lyric { text-align: left; }
+:root[data-theme='device'] #stage .lyric[data-mode='first'] p::before, :root[data-theme='device'] #stage .lyric[data-mode='first'] p::after { color: var(--lock); }
+:root[data-theme='device'] #stage .lock small { font-size: 1.35cqh; letter-spacing: 0; text-transform: none; }
+:root[data-theme='device'] #stage .screen { background: #121212; box-shadow: inset 0 0 0 1px var(--faint); }
+:root[data-theme='device'] #stage .piano { background: var(--bg); }
+:root[data-theme='device'] #stage .key.white { background: #c8c8c8; color: #2a2a2a; }
+:root[data-theme='device'] #stage .key.white + .key.white::after { background: var(--bg); }
+:root[data-theme='device'] #stage .key.black { border-radius: 0; background: #222; }
+:root[data-theme='device'] #stage .key.in::before { opacity: 1; }
+:root[data-theme='device'] #stage .key.black.in::before { background: #a8782a; }
+:root[data-theme='device'] #stage .piano:has(.key.in) .key.white:not(.in) { background: #8a8a8a; }
+:root[data-theme='device'] #stage .key .dot { background: #111; box-shadow: none; }
+:root[data-theme='device'] #stage .go { background: var(--lock); color: #111; font-weight: 700; letter-spacing: 0; }
+:root[data-theme='device'] #stage .ready { background: var(--lock); }
+:root[data-theme='device'] #stage .judge button { color: #111; font-weight: 700; }
+:root[data-theme='device'] #stage .tools > * { border-color: transparent; background: #7f7f7f; color: #111; font-size: 1.5cqh; }
+:root[data-theme='device'] #stage .tools > .shown:hover { border-color: transparent; background: #8c8c8c; color: #111; }
+:root[data-theme='device'] #stage :is(.retry, .stop-play) { background: #3a3a3a; color: #d4d4d4; }
+:root[data-theme='device'] #stage .your-note.on, :root[data-theme='device'] #stage .your-note.on.shown:hover { border-color: transparent; background: var(--lock); color: #111; }
+:root[data-theme='device'] #stage .card { --part-key: #f2b33d; --part-line: #7b7fd6; --part-steps: #c77ddb; }
+:root[data-theme='device'] #stage .card .part { background: #2b2b2b; box-shadow: inset 0 0 0 1px var(--faint); }
+:root[data-theme='device'] #stage .card .name { color: var(--dim); letter-spacing: 0.04em; }
+:root[data-theme='device'] #stage .card .pts b { color: var(--ink); }
+:root[data-theme='device'] #stage .card .meter { background: #121212; box-shadow: inset 0 0 0 1px var(--faint); }
+:root[data-theme='device'] #stage .card .apart { background: #3a3a3a; color: var(--ink); box-shadow: none; }
+:root[data-theme='device'] #stage .card .apart[data-far] { color: #111; }
+:root[data-theme='device'] #stage .card .apart[data-far='spot'] { background: var(--hit); }
+:root[data-theme='device'] #stage .card .apart[data-far='near'] { background: var(--listen); }
+:root[data-theme='device'] #stage .card .apart[data-far='far'] { background: var(--miss); }
+:root[data-theme='device'] #stage .card .call { background: #2b2b2b; box-shadow: inset 0 0 0 1px var(--faint); }
+:root[data-theme='device'] #stage .card .call[data-grade] { background: var(--g); color: #111; box-shadow: none; }
+:root[data-theme='device'] #stage .card .call[data-grade='way'] { color: #fff; }
+:root[data-theme='device'] #stage .card .call::before { display: none; }
+:root[data-theme='device'] #stage .card .word:not(:empty) + .total { border-left-color: rgb(0 0 0 / 0.3); }
+:root[data-theme='device'] [data-grade='perfect'] { --g: #f2b33d; }
+:root[data-theme='device'] [data-grade='great'] { --g: #63b663; }
+:root[data-theme='device'] [data-grade='good'] { --g: #4fa8b8; }
+:root[data-theme='device'] [data-grade='close'] { --g: #f59a3c; }
+:root[data-theme='device'] [data-grade='missed'] { --g: #e0524d; }
+:root[data-theme='device'] [data-grade='way'] { --g: #b33a3a; }
+:root[data-theme='device'] #stage .toast { background: #2b2b2b; box-shadow: inset 0 0 0 1px var(--faint); }
+
+/* the Volumes beside YouTube's box on a phone (outside the stage) */
+@media (max-aspect-ratio: 5 / 6) {
+  :root[data-theme='candy'] body > .volumes .fader { background: linear-gradient(to right, var(--fill) calc(var(--v) * 100%), rgb(43 23 72 / 0.14) 0); }
+  :root[data-theme='candy'] body > .volumes .fader::after { box-shadow: 0 1px 4px rgb(43 23 72 / 0.35); }
+  :root[data-theme='device'] body > .volumes .fader { border-radius: 0; }
+  :root[data-theme='device'] body > .volumes .fader::after { border-radius: 1px; box-shadow: none; }
 }

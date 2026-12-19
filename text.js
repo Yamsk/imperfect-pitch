@@ -23,6 +23,8 @@ export const TEXT = {
   gate: 'Mic gate',
   any: 'any',
   demo: 'Demo mode',
+  theme: 'Theme', // the look (yam, 2026-12-19: "maybe we can add theme dropdown so i can switch on phone to see which is better")
+  themes: { classic: 'Classic', candy: 'Candy', device: 'Device' },
   start: 'Start',
   forget: n => `Forget seen songs (${n})`,
   help: ['Space ready / lock / play / pause', 'Y nailed it', 'N missed', 'P stop / play', 'Enter skip / next', 'T your line', 'L singer\'s line', 'D duet', 'R replay', 'S retry', 'Esc setup'],
