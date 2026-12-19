@@ -432,9 +432,11 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 /* ---- a guess: chips, track, lyric, the mic screen (the chart), actions ---- */
 .game {
   display: grid;
-  grid-template-rows: var(--cam) 7cqh 7cqh 16cqh 1fr; /* the Cam's; the lyric, the result, the mic, the buttons (the song's in the top bar) */
+  /* the Cam's; the lyric and the result (the Scorecard's 16cqh, over both: yam, 2026-12-19, "some of the ui are on top of
+     each other. make sure its not": at 7 + 7 it ran over the cover and the chart), the mic, the buttons (the song's in the top bar) */
+  grid-template-rows: var(--cam) 7cqh 9cqh 15cqh 1fr;
   justify-items: center;
-  padding: 0 6cqw 2cqh;
+  padding: 0 6cqw 1cqh;
 }
 .setup { inset: 8cqh 0 0; }
 .game { inset: 0; }
@@ -821,8 +823,10 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 .progress.shown { opacity: 1; scale: 1; }
 .progress i { display: block; height: 100%; border-radius: inherit; background: var(--bar, var(--ink)); transform-origin: left; transform: scaleX(var(--done, 0)); }
 .progress.done i { transition: transform 0.2s var(--out); }
-.progress.done { animation: full 0.32s var(--spring); }
-@keyframes full { 45% { scale: 1.05 1.8; } }
+/* its own name: a second `full` here had taken the Scorecard's over (the last of a name wins), its parts stretched
+   1.8 times as tall as they filled, over the cover and the row under them (2026-12-19) */
+.progress.done { animation: filled 0.32s var(--spring); }
+@keyframes filled { 45% { scale: 1.05 1.8; } }
 /* under the words, inside the button: Skip sits right under it */
 .listening .progress { --bar: var(--listen); top: calc(50% + 1.7cqh); left: calc(4.4cqh + 3cqw); right: 0; width: auto; height: 0.55cqh; translate: none; transform-origin: left center; }
 #playlist-field { position: relative; }
