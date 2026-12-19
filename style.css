@@ -820,6 +820,8 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 .beat > * { grid-area: 1 / 1; }
 .count { font-size: 2cqh; font-weight: 800; color: var(--listen); }
 .count.kick { animation: pop 0.4s var(--spring); }
+/* The count's done but the singer comes in later in the bar: its beats counted on, lighter, up to "Sing!". */
+.count.after { opacity: 0.55; }
 .ring {
   width: 4.4cqh;
   height: 4.4cqh;

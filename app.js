@@ -59,6 +59,9 @@ const PLAYABLE = ['locked', ...ON]; // the piano plays from the Lock on (while L
 // "listening" while the countdown happens. lets fix to something that makes more sense. give user time to prepare.").
 const LEAD_IN = 0.1;
 const BEFORE_LINE = 0.3; // s of Your line played before the count's end (before yam's Turn without a Count-in)
+/** Where Your line plays from (yam's clock): BEFORE_LINE before the count's end, or before the singer comes in when that's
+ * sooner (a pickup: the count ends on the line's 1, the singer's first note a beat before it, and yam's may be too). */
+const lineFrom = turn => Math.min(turn.open ?? turn.start, turn.start) - BEFORE_LINE;
 const DUET_WAIT = 1000; // ms Play waits for the Duet's voice (the recording stopping and decoding: 0.1-0.3 s), then plays the song alone
 
 const $ = id => document.getElementById(id);
@@ -798,6 +801,7 @@ function getReady() {
   $('ring').style.setProperty('--p', '0');
   $('ring').classList.remove('tick');
   setText($('count'), '');
+  $('count').classList.remove('after');
   game.tick = null;
   game.mic = [];
   setPhase('ready');
@@ -894,7 +898,8 @@ async function countIn(guess) {
   m.play(plan.clicks.map(c => ({ at: clock(c.at), loud: c.count > 0, down: c.down })));
   guess.turn = {
     open: heard(plan.entry), start: heard(plan.from), from: plan.from, beat: plan.period, length: plan.until - plan.from, tempo: plan.tempo,
-    clicks: plan.clicks.map(c => ({ t: heard(c.at), count: c.count })),
+    go: heard(plan.go), // "Sing!": the display's alone (`turnFrame`)
+    clicks: plan.clicks.map(c => ({ t: heard(c.at), count: c.count, say: c.say })),
   };
   setText($('listening-text'), TEXT.getReady); // through the count: "Sing!" when it's done (`turnFrame`)
   const tempo = {
@@ -903,8 +908,10 @@ async function countIn(guess) {
     none: `no beat read (${!original ? "no singer's line" : 'nothing to read it from'}), so the count alone`,
   }[plan.tempo];
   const found = plan.found ? '' : " (no singer's voice found: the lyric's time)";
-  const bars = plan.bar ? `, the song's bar's 1 (${plan.bar} clicks to its bar)` : original?.downbeats?.length ? " (its bars read don't fit the count: the beat before the singer)" : '';
-  console.info(`Count-in, "${guess.track.title}": the click at ${(60 / plan.period).toFixed(1)} BPM (${tempo}), ending at ${plan.entry.toFixed(2)} s in the song${bars}; the singer comes in ${(plan.from - plan.entry).toFixed(2)} s after it${found}; your Turn to ${(plan.until - plan.entry).toFixed(2)} s after it`);
+  // onBar, never `bars`: a const of that name hid the page's Progress bars for this whole function, and the wait above
+  // threw (tests/declared.test.mjs)
+  const onBar = plan.bar ? `, the song's bar's 1 (${plan.bar} clicks to its bar)` : original?.downbeats?.length ? " (its bars read don't fit the count: the beat before the singer)" : '';
+  console.info(`Count-in, "${guess.track.title}": the click at ${(60 / plan.period).toFixed(1)} BPM (${tempo}), ending at ${plan.entry.toFixed(2)} s in the song${onBar}; the singer comes in ${Math.abs(plan.from - plan.entry).toFixed(2)} s ${plan.from < plan.entry ? 'before it (a pickup: it ends on the line\'s 1)' : 'after it'}${found}; your Turn to ${(plan.until - plan.entry).toFixed(2)} s after it`);
   if (SYNTH) openSinger(guess.turn ? guess.turn.start - performance.now() / 1000 : undefined);
   game.stopListening = listen(game.input, onFrame, { gate: settings.gate });
   game.take = record(game.input);
@@ -945,15 +952,21 @@ function turnFrame(t) {
     if (last && last !== game.tick) {
       game.tick = last;
       kick($('ring'), 'tick');
-      setText($('count'), last.count ? String(last.count) : ''); // 1 2 3 4 in the ring, then the line
-      if (last.count) kick($('count'));
+      // 1 2 3 4 in the ring, then on from 1 when the singer comes in later in the bar (`turnPlan`'s `say`), then the line
+      const say = last.say ?? (last.count ? String(last.count) : '');
+      setText($('count'), say);
+      $('count').classList.toggle('after', !last.count && !!say); // the count's done, the singer still to come in
+      if (say) kick($('count'));
     }
   }
-  const open = turn.open ?? turn.start, end = turn.start + turn.length; // the ring: the count's end to the Turn's end
+  // the ring: "Sing!" (the count's end, or where the singer comes in later in the bar) to the Turn's end
+  const open = turn.go ?? turn.open ?? turn.start, end = turn.start + turn.length;
   if (t < open) return;
-  if ($('listening-text').textContent !== TEXT.sing) { // the count's done: yam's go
+  if ($('listening-text').textContent !== TEXT.sing) { // yam's go
     setText($('listening-text'), TEXT.sing);
     kick($('listening-text'));
+    setText($('count'), ''); // the line now, the count's numbers gone
+    $('count').classList.remove('after');
   }
   const p = Math.max(0, Math.min(1, (t - open) / (end - open)));
   $('ring').style.setProperty('--p', p.toFixed(3));
@@ -1222,7 +1235,7 @@ async function playYours() {
   if (game.guess !== guess || !ON.includes(game.phase)) return;
   endDuet();
   if (game.player.playing) game.player.pause().catch(fail);
-  const from = take.started == null || !guess.turn ? 0 : (guess.turn.open ?? guess.turn.start) - BEFORE_LINE - placed(take); // yam may come in before the singer
+  const from = take.started == null || !guess.turn ? 0 : lineFrom(guess.turn) - placed(take); // yam may come in before the singer
   game.tone.playClip(clip, from).then(renderTone);
   renderTone();
 }
@@ -1280,7 +1293,7 @@ async function duetClip(guess) {
     throw err;
   }
   const turn = guess.turn, started = placed(take, clip);
-  const from = Math.max(0, (turn.open ?? turn.start) - BEFORE_LINE - started); // Your line's second it starts from
+  const from = Math.max(0, lineFrom(turn) - started); // Your line's second it starts from
   return { ...clip, from, at: duetAt(checked.turn.lay, turn.start, started, from), lag: take.lag }; // …and the song's then
 }
 
