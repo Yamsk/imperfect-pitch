@@ -429,7 +429,7 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 .go:disabled { opacity: 0.5; }
 .game .go { padding: 1.3cqh 7cqw; font-size: 2.4cqh; }
 
-/* ---- a guess: chips, track, lyric, the mic screen + piano, actions ---- */
+/* ---- a guess: chips, track, lyric, the mic screen (the chart), actions ---- */
 .game {
   display: grid;
   grid-template-rows: var(--cam) 7cqh 7cqh 16cqh 1fr; /* the Cam's; the lyric, the result, the mic, the buttons (the song's in the top bar) */
@@ -480,7 +480,7 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 .lyric.swap p.after { animation-delay: 0.06s; }
 [data-phase='loading'] .track, [data-phase='loading'] .lyric { opacity: 0; }
 
-.mic { display: grid; grid-template-rows: 1fr 5cqh; gap: 0.9cqh; width: 100%; }
+.mic { display: grid; grid-template-rows: 1fr; width: 100%; } /* the chart, the whole box (the piano under it gone, 2026-12-19) */
 .screen {
   position: relative;
   overflow: hidden;
@@ -565,7 +565,7 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 }
 /* The result: the Lock on one line (your key; what's still being looked for), between the lyric and the notes (yam,
    2026-12-16: "lets not put the text of the "the singer sang... you sang.. " + the score on top of the notes table.
-   lets put it under or over, wherever. just not on top."; under the piano is TikTok's caption). At the call the
+   lets put it under or over, wherever. just not on top."; under the chart is TikTok's caption). At the call the
    Scorecard takes the lyric's and its place. */
 .result { display: grid; align-content: center; justify-items: center; gap: 0.5cqh; width: 100%; min-width: 0; transition: opacity 0.25s; }
 .lock {
@@ -781,62 +781,6 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 }
 .cam { transition: height 0.6s var(--out), filter 0.45s var(--out); }
 #stage.dim .cam { filter: grayscale(0.85) brightness(0.6); }
-
-.piano { position: relative; overflow: hidden; border-radius: 1.2cqh; box-shadow: 0 1cqh 2.5cqh rgb(0 0 0 / 0.35); touch-action: none; user-select: none; -webkit-user-select: none; }
-.key { position: absolute; top: 0; display: flex; align-items: flex-end; justify-content: center; font-weight: 700; transition: filter 0.12s, translate 0.25s var(--spring); }
-/* From the Lock on, the piano plays: a key held sinks a little and shades (a black one lightens). */
-[data-phase='locked'] .key, [data-phase='playing'] .key, [data-phase='judged'] .key { cursor: pointer; }
-.key.press { translate: 0 0.35cqh; filter: brightness(0.8); }
-.key.black.press { filter: brightness(2.4); }
-.key.press span { opacity: 1; }
-.key::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--listen);
-  opacity: calc(var(--w, 0) * 0.85);
-  transition: opacity 0.15s, background 0.3s;
-}
-.key span { position: relative; padding-bottom: 0.4cqh; font-size: 1.15cqh; transition: opacity 0.2s, color 0.2s; }
-.key.white {
-  left: calc(var(--at) * 100% / 7);
-  width: calc(100% / 7);
-  height: 100%;
-  background: #f4f2fa;
-  color: rgb(20 18 30 / 0.55);
-}
-.key.white + .key.white::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: rgb(0 0 0 / 0.16); }
-.key.black {
-  z-index: 1;
-  left: calc((var(--at) - 0.3) * 100% / 7);
-  width: calc(0.6 * 100% / 7);
-  height: 58%;
-  border-radius: 0 0 0.5cqh 0.5cqh;
-  background: #17151f;
-  color: rgb(255 255 255 / 0.85);
-}
-.key.black span { opacity: 0; font-size: 1.1cqh; }
-.key.now::before { opacity: 1; }
-.key.now span, .key.in span { opacity: 1; }
-.key.in::before { background: var(--lock); opacity: 0.92; }
-.key.in { color: #2a2000; }
-.key .dot {
-  position: absolute;
-  left: 50%;
-  width: 1.1cqh;
-  height: 1.1cqh;
-  translate: -50% 0;
-  border-radius: 50%;
-  background: #2a1d00;
-  box-shadow: 0 0 0 0.35cqh rgb(255 255 255 / 0.9);
-  opacity: 0;
-  scale: 0.3;
-  transition: opacity 0.2s, scale 0.4s var(--spring);
-}
-.key.white .dot { bottom: 2.3cqh; }
-.key.black .dot { top: 18%; }
-.key.tonic .dot { opacity: 1; scale: 1; }
 
 .actions { position: relative; width: 100%; }
 .actions > * { position: absolute; left: 50%; top: 30%; translate: -50% -50%; }
@@ -1139,12 +1083,6 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 :root[data-theme='candy'] #stage .volumes { background: linear-gradient(to left, rgb(255 255 255 / 0.92) 55%, transparent); }
 :root[data-theme='candy'] #stage .fader { background: linear-gradient(to top, var(--fill) calc(var(--v) * 100%), rgb(43 23 72 / 0.14) 0); }
 :root[data-theme='candy'] #stage .fader::after { box-shadow: 0 0.2cqh 0.5cqh rgb(43 23 72 / 0.35); }
-:root[data-theme='candy'] #stage .piano { border-radius: 1.6cqh; box-shadow: 0 0.55cqh 0 var(--edge); }
-:root[data-theme='candy'] #stage .key.white { background: #fff; color: var(--dim); }
-:root[data-theme='candy'] #stage .key.white + .key.white::after { background: rgb(43 23 72 / 0.1); }
-:root[data-theme='candy'] #stage .key.black { border-radius: 0 0 0.8cqh 0.8cqh; background: var(--ink); }
-:root[data-theme='candy'] #stage .key.in { color: var(--ink); }
-:root[data-theme='candy'] #stage .key .dot { background: #d81b60; }
 :root[data-theme='candy'] #stage .go { border-radius: 2.2cqh; background: var(--lock); color: var(--ink); font-weight: 700; letter-spacing: 0; box-shadow: 0 0.7cqh 0 #e08a00; }
 :root[data-theme='candy'] #stage .go:active { box-shadow: 0 0.25cqh 0 #e08a00; transform: translateY(0.45cqh); }
 :root[data-theme='candy'] #stage .ready { background: var(--lock); }
@@ -1199,8 +1137,8 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 :root[data-theme='device'] #stage { color: var(--ink); }
 :root[data-theme='device'] #stage .backdrop { background: var(--bg); }
 :root[data-theme='device'] .youtube { border-radius: 2px; }
-:root[data-theme='device'] #stage :is(.icon, .score, .chips span, .art, .bar .cover, .go, .screen, .piano, .judge button, .tools > *, .toast, .card .part, .card .call, .card .apart, .card .meter, .card .meter i, .progress, .progress i, .level, .level i, .seg button, .setup input, .setup select, .dots i, .key .dot, .fader, .fader::after) { border-radius: 2px; }
-:root[data-theme='device'] #stage :is(.go, .piano, .judge button, .toast, .art, .bar .cover, .your-note.on, .card .meter i, .fader::after) { box-shadow: none; }
+:root[data-theme='device'] #stage :is(.icon, .score, .chips span, .art, .bar .cover, .go, .screen, .judge button, .tools > *, .toast, .card .part, .card .call, .card .apart, .card .meter, .card .meter i, .progress, .progress i, .level, .level i, .seg button, .setup input, .setup select, .dots i, .fader, .fader::after) { border-radius: 2px; }
+:root[data-theme='device'] #stage :is(.go, .judge button, .toast, .art, .bar .cover, .your-note.on, .card .meter i, .fader::after) { box-shadow: none; }
 :root[data-theme='device'] #stage :is(.lock strong, .card .pts b, .card .who b, .card .apart, .note, .fly) { text-shadow: none; }
 :root[data-theme='device'] #stage :is(#track-title, .lyric p, .lock strong, .card .total, .bar h1) { font-family: 'Inter Tight', system-ui, sans-serif; }
 :root[data-theme='device'] #stage .icon { background: #3a3a3a; color: #d4d4d4; }
@@ -1242,14 +1180,6 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 :root[data-theme='device'] #stage .lyric[data-mode='first'] p::before, :root[data-theme='device'] #stage .lyric[data-mode='first'] p::after { color: var(--lock); }
 :root[data-theme='device'] #stage .lock small { font-size: 1.35cqh; letter-spacing: 0; text-transform: none; }
 :root[data-theme='device'] #stage .screen { background: #121212; box-shadow: inset 0 0 0 1px var(--faint); }
-:root[data-theme='device'] #stage .piano { background: var(--bg); }
-:root[data-theme='device'] #stage .key.white { background: #c8c8c8; color: #2a2a2a; }
-:root[data-theme='device'] #stage .key.white + .key.white::after { background: var(--bg); }
-:root[data-theme='device'] #stage .key.black { border-radius: 0; background: #222; }
-:root[data-theme='device'] #stage .key.in::before { opacity: 1; }
-:root[data-theme='device'] #stage .key.black.in::before { background: #a8782a; }
-:root[data-theme='device'] #stage .piano:has(.key.in) .key.white:not(.in) { background: #8a8a8a; }
-:root[data-theme='device'] #stage .key .dot { background: #111; box-shadow: none; }
 :root[data-theme='device'] #stage .go { background: var(--lock); color: #111; font-weight: 700; letter-spacing: 0; }
 :root[data-theme='device'] #stage .ready { background: var(--lock); }
 :root[data-theme='device'] #stage .judge button { color: #111; font-weight: 700; }

@@ -15,7 +15,7 @@ import { readReveal, readTurn, turnStart, turnLength, turnPlan, duetAt, ringAt, 
 import { SCORE, inScale, lineOf, stepsOf, scoreTurn } from './lib/score.js';
 import { Queue } from './lib/ahead.js';
 import { Waits, Bar } from './lib/progress.js';
-import { Tone, clipOf, levelClip, noteFor, takeLag, LINE, TAKE } from './lib/tone.js';
+import { Tone, clipOf, levelClip, takeLag, LINE, TAKE } from './lib/tone.js';
 import { playedLine } from './lib/loudness.js';
 import { Scorecard } from './lib/card.js';
 import { Burst } from './lib/burst.js';
@@ -24,7 +24,7 @@ import { Metronome } from './lib/metronome.js';
 import { openMic, openSynth, listen, level, micDevices, record, audioSession } from './lib/audio.js';
 import { openCam, camDevices } from './lib/cam.js';
 import { openPicked } from './lib/device.js';
-import { Trail, Piano } from './lib/viz.js';
+import { Trail } from './lib/viz.js';
 import { Embed, REFUSED, STATE, fixedLevel } from './lib/embed.js';
 import { faderAt } from './lib/fader.js';
 import { HOME, CARRY, isAddress, carryIn, carryOut } from './lib/address.js';
@@ -50,10 +50,9 @@ const SYNTH = params.get('demo') === 'synth'; // …and a synthetic singer in pl
 // from it (the phone: GitHub Pages), the Mac's Reader through its Tunnel does the reading, when the Mac is on.
 const LOCAL = location.hostname === HOME;
 const PORTRAIT = matchMedia('(max-aspect-ratio: 5 / 6)'); // a phone held up: YouTube's box under the stage, the Volumes beside it (style.css)
-const NO_HIST = new Array(12).fill(0);
 const PATIENCE = 150; // ms the Reveal waits for its Original before it says it's still looking
 const ON = ['playing', 'judged']; // the phases the track is on in: from Play to the next Guess
-const PLAYABLE = ['locked', ...ON]; // the piano plays from the Lock on (while Listening, the mic would hear it)
+const SOUNDS = ['locked', ...ON]; // the phases a line may sound in (the singer's, Your line): from the Lock on
 // s from Ready to the count's first click: at once, the time to read the song and get ready being yam's own now, till
 // they press Ready (yam, 2026-12-16: "lets add a ready button after the song is revealed. so the user presses, and then instantly the countdown starts."). It was 2.5 s of "Get ready" by itself (yam, 2026-12-16: "the text is saying
 // "listening" while the countdown happens. lets fix to something that makes more sense. give user time to prepare.").
@@ -132,7 +131,6 @@ const game = {
   camAsk: null, // the Cam being opened (a token, till it's on or failed): a pick made meanwhile wins
 };
 const trail = new Trail($('trail'));
-const piano = new Piano($('piano'));
 
 // ---------- small UI helpers ----------
 
@@ -141,7 +139,7 @@ function setPhase(phase) {
   stage.dataset.phase = phase;
   stage.dataset.screen = phase === 'setup' ? 'setup' : 'game';
   for (const el of document.querySelectorAll('[data-phases]')) el.classList.toggle('shown', el.dataset.phases.split(' ').includes(phase)); // the page's: the Volumes leave the stage on a phone
-  if (!PLAYABLE.includes(phase) && game.tone.sounding) {
+  if (!SOUNDS.includes(phase) && game.tone.sounding) {
     game.tone.stop();
     renderTone();
   }
@@ -859,7 +857,6 @@ function getReady() {
   trail.clear();
   unreveal();
   if (game.guess) Object.assign(game.guess, { turn: null, recording: null, clip: null, checking: null, checkRun: null, duet: null }); // its check and its Duet too
-  piano.clear();
   setText($('note-name'), '');
   $('ring').style.setProperty('--p', '0');
   $('ring').classList.remove('tick', 'load');
@@ -989,7 +986,6 @@ function onFrame(frame) {
   trail.push(frame.t, midi);
   const estimate = tracker.estimate();
   const now = midi == null ? -1 : pitchClass(midi - (estimate?.tuning ?? 0));
-  piano.show(estimate?.hist ?? NO_HIST, now);
   setText($('note-name'), now < 0 ? '' : PITCH_NAMES[now]);
   turnFrame(frame.t);
 }
@@ -1066,13 +1062,11 @@ function lockKey() {
     game.input = null;
   }
   game.guess.key = key;
-  game.guess.note = noteFor(key, game.tracker.frames); // the piano plays in its octave
   game.guess.checking = check(game.guess).catch(err => { // the Line check, now: the Duet is laid from Play on
     console.warn(`Line check failed: ${err.message}`);
     return null;
   });
   trail.lock(key);
-  piano.showKey(key);
   setText($('note-name'), '');
   $('lock-key').textContent = tonicName(key); // the note, no major or minor (yam: "its the note.")
   setPhase('locked');
@@ -1447,43 +1441,6 @@ function renderStopPlay() {
 }
 
 /**
- * The piano plays from the Lock on (yam, 2026-12-15: "make the piano roll playable"): a key held sounds its note,
- * in the octave Your note is in (so the tonic's key is Your note), until it's let go; a slide plays the keys it
- * crosses. Not while Listening: the mic would hear it as Singing.
- */
-function bindPiano() {
-  let held = null; // the key sounding
-  const release = () => {
-    if (!held) return;
-    held.classList.remove('press');
-    held = null;
-    game.tone.stop('key');
-    renderTone();
-  };
-  const press = el => {
-    if (el === held) return;
-    release();
-    if (!el || !PLAYABLE.includes(game.phase) || game.guess?.note == null) return;
-    held = el;
-    el.classList.add('press');
-    game.tone.start(12 * Math.floor(game.guess.note / 12) + Number(el.dataset.pc), 'key');
-    renderTone();
-  };
-  const root = $('piano');
-  root.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    if (e.target.hasPointerCapture?.(e.pointerId)) e.target.releasePointerCapture(e.pointerId); // a touch slides across the keys too
-    press(e.target.closest('.key'));
-  });
-  root.addEventListener('pointerover', e => {
-    if (held && e.buttons & 1) press(e.target.closest('.key'));
-  });
-  root.addEventListener('pointerleave', release);
-  for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, release);
-}
-
-/**
  * Retry (its button, or S; yam, 2026-12-16: "lets add a retry button"): sing the same track again, its Lock, its
  * Reveal and its Verdict undone; back to Ready, the count-in again on its press.
  */
@@ -1710,7 +1667,6 @@ async function boot() {
   applyTheme();
   bindRound();
   bindVolumes();
-  bindPiano();
   // one zoom on an iPhone: Safari leaves a pinch to the user whatever the viewport says, but lets its gestures be refused
   for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
   new ResizeObserver(() => fitLyric()).observe($('game')); // the lyric's row: shown, or the window resized
