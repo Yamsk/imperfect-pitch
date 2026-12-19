@@ -11,7 +11,7 @@ import { pickTrack } from './lib/tracks.js';
 import { PLAYLISTS, listedPlaylist, playlistAsked } from './lib/playlists.js';
 import { parseLrc, openingLine, openingUntil, openingSpan, lineAt } from './lib/lrc.js';
 import { Tracker, PITCH_NAMES, pitchClass, tonicName, transposeKey } from './lib/key.js';
-import { readReveal, readTurn, turnStart, turnLength, turnPlan, duetAt, TEMPO_FROM } from './lib/reveal.js';
+import { readReveal, readTurn, turnStart, turnLength, turnPlan, duetAt, ringAt, TEMPO_FROM } from './lib/reveal.js';
 import { SCORE, inScale, lineOf, stepsOf, scoreTurn } from './lib/score.js';
 import { Queue } from './lib/ahead.js';
 import { Waits, Bar } from './lib/progress.js';
@@ -862,7 +862,7 @@ function getReady() {
   piano.clear();
   setText($('note-name'), '');
   $('ring').style.setProperty('--p', '0');
-  $('ring').classList.remove('tick');
+  $('ring').classList.remove('tick', 'load');
   setText($('count'), '');
   $('count').classList.remove('after');
   game.tick = null;
@@ -1022,17 +1022,20 @@ function turnFrame(t) {
       if (say) kick($('count'));
     }
   }
-  // the ring: "Sing!" (the count's end, or where the singer comes in later in the bar) to the Turn's end
-  const open = turn.go ?? turn.open ?? turn.start, end = turn.start + turn.length;
-  if (t < open) return;
+  // the ring (`ringAt`): through the count it loads up to "Sing!" (the count's end, or where the singer comes in later
+  // in the bar), full the moment yam comes in; then it fills again over the Turn, to its end
+  const ring = ringAt(turn, t);
+  $('ring').classList.toggle('load', ring.phase === 'count');
+  $('ring').style.setProperty('--p', ring.p.toFixed(3));
+  if (ring.phase !== 'turn') return;
   if ($('listening-text').textContent !== TEXT.sing) { // yam's go
     setText($('listening-text'), TEXT.sing);
     kick($('listening-text'));
+    kick($('ring'), 'tick'); // full: now
     setText($('count'), ''); // the line now, the count's numbers gone
     $('count').classList.remove('after');
   }
-  const p = Math.max(0, Math.min(1, (t - open) / (end - open)));
-  $('ring').style.setProperty('--p', p.toFixed(3));
+  const p = ring.p;
   if (p >= 1 && !turn.over) {
     turn.over = true;
     if (!lockKey()) game.metronome.stop(); // nothing heard: the click stops; Retry, or sing and lock by hand

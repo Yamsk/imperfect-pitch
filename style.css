@@ -60,6 +60,9 @@ button { cursor: pointer; }
   overflow: hidden;
   isolation: isolate;
   background: var(--bg);
+  /* The Cam's share of the stage in the game, its top (yam, 2026-12-19, on the iPhone: "the proportions of the screen
+     are off. the cam needs to take more of the screen."; it was half): the game's first row, the Cam, the cover's corner. */
+  --cam: 58cqh;
 }
 
 /* ---- YouTube's own player, where the song plays (the Embed: app.js `openYouTube`): beside the stage, never over
@@ -168,7 +171,7 @@ body:has(> .youtube:not([hidden])) #stage { height: min(100dvh, calc((100vw - va
    and bottom. On setup it fills the stage behind the form, dimmed: a mirror to frame yourself in. It slides between
    the two. No camera: the half shows the song's cover. */
 .cam { position: absolute; inset: 0 0 auto; height: 100%; overflow: hidden; }
-#stage[data-screen='game'] .cam { height: 50%; }
+#stage[data-screen='game'] .cam { height: var(--cam); }
 .cam video {
   position: absolute;
   inset: 0;
@@ -225,7 +228,7 @@ body:has(> .youtube:not([hidden])) #stage { height: min(100dvh, calc((100vw - va
 .bar .cover {
   position: absolute;
   left: 5cqw;
-  top: calc(50cqh - 2cqh - 13cqh); /* the Cam's half ends at 50cqh */
+  top: calc(var(--cam) - 2cqh - 13cqh); /* the Cam's ends at --cam */
   width: 13cqh;
   height: 13cqh;
   border-radius: 2cqh;
@@ -429,7 +432,7 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 /* ---- a guess: chips, track, lyric, the mic screen + piano, actions ---- */
 .game {
   display: grid;
-  grid-template-rows: 50cqh 4.8cqh 7cqh 9cqh 17cqh 1fr; /* the Cam's half; the song, the lyric, the result, the mic, the buttons */
+  grid-template-rows: var(--cam) 7cqh 7cqh 16cqh 1fr; /* the Cam's; the lyric, the result, the mic, the buttons (the song's in the top bar) */
   justify-items: center;
   padding: 0 6cqw 2cqh;
 }
@@ -463,8 +466,8 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 .art img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.4s; }
 .art img.on { opacity: 1; }
 #track-title, #track-artist { max-width: 100%; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#track-title { font-size: 2.5cqh; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
-#track-artist { color: var(--dim); font-size: 1.6cqh; font-weight: 500; line-height: 1.2; }
+#track-title { font-size: 2.2cqh; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
+#track-artist { color: var(--dim); font-size: 1.45cqh; font-weight: 500; line-height: 1.2; }
 
 /* At most its row (max-height): words that would run past it are made smaller (`--fit`, fitLyric in app.js). */
 .lyric { align-self: center; width: 100%; max-height: 100%; text-align: center; transition: opacity 0.25s; }
@@ -598,12 +601,15 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
    auto-placement, it'd take a second column beside them). */
 .game > * { grid-column: 1; }
 .game > .view { grid-row: 1; }
-.game > .track { grid-row: 2; }
-.game > .lyric { grid-row: 3; }
-.game > .result { grid-row: 4; }
-.game > .card { grid-row: 3 / 5; }
-.game > .mic { grid-row: 5; }
-.game > .actions { grid-row: 6; }
+.game > .lyric { grid-row: 2; }
+.game > .result { grid-row: 3; }
+.game > .card { grid-row: 2 / 4; }
+.game > .mic { grid-row: 4; }
+.game > .actions { grid-row: 5; }
+/* The song in the top bar's middle (yam, 2026-12-19, on the iPhone: "the title of the song can be on the top as u can see
+   theres an empty space there."; it had a row under the Cam): between Setup and the Score, clear of both. */
+.game > .track { position: absolute; top: 0; left: calc(5cqw + 10cqh); right: calc(5cqw + 10cqh); width: auto; height: 8cqh; grid-column: auto; /* the stage's width, centred: not the padded column's */ }
+#stage[data-cam='on'] .game > .track { text-shadow: 0 0.2cqh 1.6cqh rgb(0 0 0 / 0.75); }
 .card {
   --part-key: var(--lock);
   --part-line: #5ce1ff;
@@ -903,11 +909,14 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
   width: 4.4cqh;
   height: 4.4cqh;
   border-radius: 50%;
-  background: conic-gradient(var(--listen) calc(var(--p, 0) * 360deg), var(--faint) 0);
+  background: conic-gradient(var(--ring, var(--listen)) calc(var(--p, 0) * 360deg), var(--faint) 0);
   -webkit-mask: radial-gradient(farthest-side, transparent 62%, #000 64%);
   mask: radial-gradient(farthest-side, transparent 62%, #000 64%);
   animation: breathe 1.4s ease-in-out infinite;
 }
+/* Through the count the ring loads up to "Sing!" (reveal.js `ringAt`; yam, 2026-12-19: "...the bar should do a loading.
+   the circualr bar i mean") in the count's colour, full the moment yam comes in; then it fills again over the Turn. */
+.ring.load { --ring: var(--lock); }
 /* A click of the count-in or the click under the Turn: the ring kicks with it (in place of breathing). */
 .ring.tick { animation: tick 0.3s var(--out); }
 @keyframes tick { from { scale: 1.16; } }
@@ -1109,15 +1118,17 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 :root[data-theme='candy'] #stage .game::before {
   content: '';
   position: absolute;
-  inset: 47.5cqh 0 0;
+  inset: calc(var(--cam) - 2.5cqh) 0 0;
   z-index: -1;
   border-radius: 3.4cqh 3.4cqh 0 0;
   background: var(--bg);
   box-shadow: 0 -0.8cqh 2.4cqh rgb(43 23 72 / 0.16);
 }
-:root[data-theme='candy'] #stage .bar .cover { top: calc(47.5cqh - 1.8cqh - 13cqh); border-radius: 2cqh; outline: 0.5cqh solid #fff; box-shadow: 0 0.7cqh 0 rgb(43 23 72 / 0.22); }
+:root[data-theme='candy'] #stage .bar .cover { top: calc(var(--cam) - 2.5cqh - 1.8cqh - 13cqh); border-radius: 2cqh; outline: 0.5cqh solid #fff; box-shadow: 0 0.7cqh 0 rgb(43 23 72 / 0.22); }
 :root[data-theme='candy'] #stage .art { border-radius: 2.4cqh; outline: 0.6cqh solid #fff; box-shadow: 0 0.9cqh 0 var(--edge); }
 :root[data-theme='candy'] #stage #track-title { font-weight: 700; letter-spacing: 0; }
+:root[data-theme='candy'] #stage[data-cam='on'] .game > .track { color: #fff; }
+:root[data-theme='candy'] #stage[data-cam='on'] #track-artist { color: rgb(255 255 255 / 0.86); }
 :root[data-theme='candy'] #stage .lyric p { font-weight: 600; letter-spacing: 0; }
 :root[data-theme='candy'] #stage .lyric[data-mode='first'] p::before, :root[data-theme='candy'] #stage .lyric[data-mode='first'] p::after { color: var(--listen); }
 :root[data-theme='candy'] #stage .lyric[data-mode='sing'] p:first-child { color: #d81b60; }
@@ -1217,6 +1228,7 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
   align-items: center;
   align-self: center;
   gap: 2.4cqw;
+  top: 2cqh; /* the middle of the top bar */
   height: 4cqh;
   padding: 0 2.6cqw;
   background: #f0a848;
@@ -1224,6 +1236,7 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
   text-align: left;
 }
 :root[data-theme='device'] #stage #track-title { font-size: 2cqh; font-weight: 700; letter-spacing: 0; }
+:root[data-theme='device'] #stage .game > .track { text-shadow: none; } /* its own ground: no shadow under dark letters */
 :root[data-theme='device'] #stage #track-artist { color: #3d2a0e; font-size: 1.35cqh; font-weight: 600; }
 :root[data-theme='device'] #stage .lyric { text-align: left; }
 :root[data-theme='device'] #stage .lyric[data-mode='first'] p::before, :root[data-theme='device'] #stage .lyric[data-mode='first'] p::after { color: var(--lock); }
