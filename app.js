@@ -9,7 +9,7 @@
 import { TEXT } from './text.js';
 import { pickTrack } from './lib/tracks.js';
 import { PLAYLISTS, listedPlaylist, playlistAsked } from './lib/playlists.js';
-import { parseLrc, firstLine, opening, openingSpan, lineAt } from './lib/lrc.js';
+import { parseLrc, openingLine, opening, openingSpan, lineAt } from './lib/lrc.js';
 import { Tracker, PITCH_NAMES, pitchClass, tonicName, transposeKey } from './lib/key.js';
 import { readReveal, readTurn, turnStart, turnLength, turnPlan, duetAt, TEMPO_FROM } from './lib/reveal.js';
 import { SCORE, inScale, lineOf, stepsOf, scoreTurn } from './lib/score.js';
@@ -23,12 +23,13 @@ import { Sfx } from './lib/sfx.js';
 import { Metronome } from './lib/metronome.js';
 import { openMic, openSynth, listen, level, micDevices, record, audioSession } from './lib/audio.js';
 import { openCam, camDevices } from './lib/cam.js';
+import { openPicked } from './lib/device.js';
 import { Trail, Piano } from './lib/viz.js';
 import { Embed, REFUSED, STATE, fixedLevel } from './lib/embed.js';
 import { faderAt } from './lib/fader.js';
 import { HOME, CARRY, isAddress, carryIn, carryOut } from './lib/address.js';
 import { DEMO_TRACKS, DemoPlayer, demoOriginal } from './lib/demo.js';
-import { Store, findReader, spanKey } from './lib/store.js';
+import { Store, findReader, lineFor, spanKey } from './lib/store.js';
 
 // The game's one address is localhost: YouTube's player refuses songs to a page at an IP address (address.js). Opened at
 // one, the page moves there with its settings and Seen songs; there, it takes them in once (only the ones it hasn't).
@@ -428,7 +429,7 @@ async function start() {
   $('start').disabled = true;
   try {
     if (!game.cam && !game.camAsk) openCamera(); // not on yet (its ask passed by on load)
-    if (!SYNTH && !game.input) game.input = await openMic(settings.micId || undefined);
+    if (!SYNTH && !game.input) game.input = await openPicked(openMic, settings.micId); // the picked mic gone: the browser's own
     renderMics(); // device names show once the mic is allowed
     game.points = 0;
     game.played = new Set();
@@ -444,9 +445,10 @@ async function start() {
 const filtersKey = () => JSON.stringify([settings.playlist, settings.yearFrom, settings.yearTo, settings.genre, settings.artist, settings.pool]);
 const startMs = guess => Math.max(0, Math.round((guess.first.time - settings.preroll) * 1000));
 
-function parseLyrics(synced, { title, artist }) {
+/** A song's timed lines and the line its Guess sings (`openingLine`: at its Peak, its most replayed moment, `peak`). */
+function parseLyrics(synced, { title, artist, peak = null }) {
   const lines = parseLrc(synced);
-  const first = firstLine(lines, { title, artist });
+  const first = openingLine(lines, { title, artist, peak });
   return first ? { lines, first } : null;
 }
 
@@ -528,14 +530,15 @@ async function prepare(song) {
   const found = await songStore.track(song);
   if (!found) return null;
   const { track, synced, originals, stored } = found;
-  const lyrics = parseLyrics(synced, { title: track.title, artist: track.mainArtist });
+  const lyrics = parseLyrics(synced, { title: track.title, artist: track.mainArtist, peak: track.peak });
   if (!lyrics) {
     release(track, { pulled: !stored }); // no sung line to show
     songStore.miss(song);
     return null;
   }
-  if (!originals[spanKey(openingSpan(lyrics.lines, lyrics.first))] && (await songStore.readerNow()) == null) return null;
-  return { track, lyrics, originals, stored };
+  // with no Reader to read its Original: a song read before the Peak sings its first line (`lineFor`)
+  const first = lineFor(lyrics.lines, { title: track.title, artist: track.mainArtist, peak: track.peak, originals, reader: (await songStore.readerNow()) != null });
+  return first ? { track, lyrics: { ...lyrics, first }, originals, stored } : null;
 }
 
 /**
@@ -900,7 +903,8 @@ async function countIn(guess) {
     none: `no beat read (${!original ? "no singer's line" : 'nothing to read it from'}), so the count alone`,
   }[plan.tempo];
   const found = plan.found ? '' : " (no singer's voice found: the lyric's time)";
-  console.info(`Count-in, "${guess.track.title}": the click at ${(60 / plan.period).toFixed(1)} BPM (${tempo}), ending at ${plan.entry.toFixed(2)} s in the song; the singer comes in ${(plan.from - plan.entry).toFixed(2)} s after it${found}; your Turn to ${(plan.until - plan.entry).toFixed(2)} s after it`);
+  const bars = plan.bar ? `, the song's bar's 1 (${plan.bar} clicks to its bar)` : original?.downbeats?.length ? " (its bars read don't fit the count: the beat before the singer)" : '';
+  console.info(`Count-in, "${guess.track.title}": the click at ${(60 / plan.period).toFixed(1)} BPM (${tempo}), ending at ${plan.entry.toFixed(2)} s in the song${bars}; the singer comes in ${(plan.from - plan.entry).toFixed(2)} s after it${found}; your Turn to ${(plan.until - plan.entry).toFixed(2)} s after it`);
   if (SYNTH) openSinger(guess.turn ? guess.turn.start - performance.now() / 1000 : undefined);
   game.stopListening = listen(game.input, onFrame, { gate: settings.gate });
   game.take = record(game.input);
@@ -1444,8 +1448,7 @@ async function openCamera() {
   if (!navigator.mediaDevices?.getUserMedia) return;
   const ask = (game.camAsk = {});
   try {
-    // the picked camera gone (a phone not about): the browser's own
-    const stream = await openCam(settings.camId || undefined).catch(err => (settings.camId && err?.name !== 'NotAllowedError' ? openCam() : Promise.reject(err)));
+    const stream = await openPicked(openCam, settings.camId); // the picked camera gone (a phone not about): the browser's own
     if (game.camAsk !== ask) return stream.getTracks().forEach(t => t.stop()); // picked otherwise meanwhile
     game.camAsk = null;
     game.cam = stream;
