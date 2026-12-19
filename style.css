@@ -127,6 +127,18 @@ body:has(> .youtube:not([hidden])) #stage { height: min(100dvh, calc((100vw - va
   body > .volumes [data-text] { order: -1; font-size: 13px; text-align: center; }
   body > .volumes .line { margin-left: auto; } /* alone (no Song fader on an iPhone): still right of YouTube's box */
 }
+/* A phone held up (yam, 2026-12-19, of the game on the iPhone: "no. i mean there are margins. look"): the stage takes the
+   phone's whole width and all the height there is, not the 9:16 frame (a phone's screen is taller than 9:16: the frame
+   left bands at its sides, and under it YouTube's empty row on setup). In the game YouTube's box keeps its row under the
+   stage; on setup, where it shows nothing, it and the Volumes wait just below the screen (YouTube's player still loading
+   there, nothing over it), so the stage has their room too. The Mac keeps the 9:16 frame: a recording cropped to it is
+   the reel. Everything on the stage is sized in its own units, so it only gets wider. */
+@media (max-aspect-ratio: 5 / 6) and (hover: none) and (pointer: coarse) {
+  #stage, body:has(> .youtube:not([hidden])) #stage { width: 100vw; height: 100dvh; aspect-ratio: auto; }
+  body:has(> #stage:not([data-screen='setup'])):has(> .youtube:not([hidden])) #stage { height: calc(100dvh - var(--youtube-h) - var(--youtube-gap)); }
+  body:has(> #stage[data-screen='setup']) { grid-template: auto / 1fr; gap: 0; }
+  body:has(> #stage[data-screen='setup']) > :is(.youtube, .volumes) { position: fixed; top: 100%; left: 0; }
+}
 
 /* ---- backdrop: the album art, blurred and dimmed, over a quiet gradient ---- */
 .backdrop {
