@@ -1006,6 +1006,179 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
   60% { translate: -0.6cqw 0; }
   80% { translate: 0.3cqw 0; }
 }
+/* ---- the Levels (yam, 2026-12-20: "ok lets do some gamification. i want a short ftue where we explain how the game
+   works. then lets do a couple of levels ..."): setup's two tabs, the Levels' list; in a Level its chip and a pip a song
+   under the bar, its mark beside the Score, its goal as it starts, its end; the Tips (the first-time how-to), one at a
+   time over what each is about, only where nothing else is at that moment. ---- */
+.tabs { flex: none; }
+.tabs button { padding: 0.9cqh 3cqw; font-size: 1.9cqh; font-weight: 700; }
+.setup[data-tab='levels'] > :not(.tabs, .levels, .foot), .setup[data-tab='free'] > .levels { display: none; }
+.setup[data-tab='levels'] #forget { display: none; } /* Free play's Seen songs; the keys' help stays (the Mac's) */
+.levels { display: grid; align-content: start; gap: 2cqh; }
+.level-list { display: grid; gap: 1.4cqh; margin: 0; padding: 0; list-style: none; }
+.level-row {
+  display: grid;
+  grid-template-columns: 5.4cqh 1fr 5.4cqh;
+  align-items: center;
+  gap: 3.5cqw;
+  width: 100%;
+  padding: 1.5cqh 3.5cqw;
+  border: 1px solid var(--faint);
+  border-radius: 2cqh;
+  background: var(--panel);
+  color: var(--ink);
+  text-align: left;
+  transition: scale 0.25s var(--spring), opacity 0.2s;
+}
+.level-row:active:not(:disabled) { scale: 0.97; }
+.level-row:disabled { opacity: 0.45; cursor: default; }
+.level-row .num {
+  display: grid;
+  place-items: center;
+  width: 5.4cqh;
+  height: 5.4cqh;
+  border-radius: 50%;
+  background: var(--lock);
+  color: #121016;
+  font-size: 2.6cqh;
+  font-weight: 800;
+}
+.level-row[data-state='passed'] .num { background: var(--hit); }
+.level-row .about { display: grid; gap: 0.4cqh; min-width: 0; }
+.level-row b { overflow: hidden; font-size: 2.2cqh; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; text-overflow: ellipsis; }
+.level-row small { color: var(--dim); font-size: 1.6cqh; font-weight: 600; }
+.level-row .arrow { display: grid; place-items: center; width: 5.4cqh; height: 5.4cqh; border-radius: 50%; background: var(--ink); transition: opacity 0.2s; }
+.level-row .arrow::before {
+  content: '';
+  margin-left: 0.4cqh;
+  border-style: solid;
+  border-width: 1.1cqh 0 1.1cqh 1.8cqh;
+  border-color: transparent transparent transparent #121016;
+}
+.level-row:disabled .arrow { visibility: hidden; }
+#how-to { justify-self: center; }
+/* YouTube's player not ready yet (Start waits for it, disabled), or a Game starting: the rows wait too */
+.setup:has(#start:disabled) :is(.level-row, #how-to) { pointer-events: none; }
+.setup:has(#start:disabled) .level-row .arrow { opacity: 0.4; }
+
+/* in a Level: its mark beside the Score ("/150"), smaller, and its chip and pips under the bar */
+.score .mark { align-self: flex-end; padding-bottom: 0.15em; color: var(--dim); font-size: 0.6em; font-weight: 700; }
+.score .mark:empty { display: none; }
+#stage[data-level='on'] .score { gap: 0.1em; padding-inline: 2cqw; }
+/* …so the song's title gives it room on both sides alike: "500/150" is up to 12.1cqh wide (Device's digits), 10 fit */
+#stage[data-level='on'] .game > .track { left: calc(5cqw + 13cqh); right: calc(5cqw + 13cqh); }
+.chips .pips { display: flex; align-items: center; gap: 1.2cqw; }
+.pips i { width: 1.1cqh; height: 1.1cqh; border-radius: 50%; background: var(--faint); transition: background 0.3s; }
+.pips i[data-state='now'] { background: none; box-shadow: inset 0 0 0 0.25cqh var(--ink); }
+.pips i[data-state='hit'] { background: var(--hit); }
+.pips i[data-state='miss'] { background: var(--miss); }
+/* the Level's own calls: no buttons to call it by hand */
+#stage[data-level='on'] .judge { display: none; }
+
+/* the goal, as a Level starts: over the Cam's middle, a tap or Ready puts it away */
+.goal {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--cam) * 0.45);
+  z-index: 12;
+  display: grid;
+  justify-items: center;
+  gap: 0.7cqh;
+  padding: 2cqh 7cqw;
+  border-radius: 2.4cqh;
+  background: rgb(14 12 22 / 0.84);
+  box-shadow: 0 1.4cqh 4cqh rgb(0 0 0 / 0.45);
+  translate: -50% -50%;
+  text-align: center;
+  white-space: nowrap;
+  opacity: 0;
+  scale: 0.8;
+  visibility: hidden;
+  cursor: pointer;
+  transition: opacity 0.3s var(--out), scale 0.45s var(--spring), visibility 0.3s;
+}
+.goal.on { opacity: 1; scale: 1; visibility: visible; }
+.goal strong { font-size: 3.2cqh; font-weight: 800; letter-spacing: -0.02em; }
+.goal span { color: var(--lock); font-size: 2.2cqh; font-weight: 700; }
+#stage[data-screen='setup'] .goal { display: none; }
+
+/* a Tip: a bubble pointing at what it's about. The line's from under the lyric and Ready's from over the buttons both
+   sit on the chart's room, empty till yam sings; the Scorecard's over the Cam's foot, right of the cover. */
+.tip {
+  position: absolute;
+  left: 9cqw;
+  right: 9cqw;
+  z-index: 13;
+  padding: 1.3cqh 4.5cqw;
+  border: 0;
+  border-radius: 1.8cqh;
+  background: var(--ink);
+  color: #121016;
+  font-size: 2.05cqh;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+  box-shadow: 0 1cqh 3cqh rgb(0 0 0 / 0.45);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.25s var(--out), visibility 0.25s;
+}
+.tip.on { opacity: 1; visibility: visible; }
+.tip.kick { animation: pop 0.5s var(--spring); }
+.tip::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  width: 1.8cqh;
+  height: 1.8cqh;
+  border-radius: 0.3cqh;
+  background: inherit;
+  translate: -50% 0;
+  rotate: 45deg;
+}
+.tip[data-tip='line'] { top: calc(var(--cam) + 7cqh + 2.4cqh); }
+.tip[data-tip='line']::after { top: -0.8cqh; }
+.tip[data-tip='ready'] { bottom: calc(100cqh - var(--cam) - 31cqh + 1.6cqh); }
+.tip[data-tip='ready']::after { bottom: -0.8cqh; }
+.tip[data-tip='card'] { left: 31cqw; right: 5cqw; bottom: calc(100cqh - var(--cam) + 1.6cqh); }
+.tip[data-tip='card']::after { bottom: -0.8cqh; }
+#stage[data-screen='setup'] .tip { display: none; }
+
+/* a Level's end, under the Cam: its name, passed or not, its Score of the most, what it needed, each song's Points,
+   Try again and the Levels; the game's rows under the Cam give it their room */
+.game > .level-end { grid-row: 2 / -1; }
+.level-end {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.8cqh;
+  width: 100%;
+  min-height: 0;
+  text-align: center;
+  transition: opacity 0.3s var(--out), visibility 0.3s;
+}
+.level-end:not(.shown) { opacity: 0; visibility: hidden; pointer-events: none; }
+.level-end.kick { animation: pop 0.6s var(--spring); }
+[data-phase='result'] .game > :not(.view, .level-end) { opacity: 0; visibility: hidden; pointer-events: none; }
+.level-end .heading { color: var(--dim); font-size: 1.45cqh; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+.level-end .outcome { font-size: 4.2cqh; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+.level-end[data-passed='true'] .outcome { color: var(--hit); }
+.level-end[data-passed='false'] .outcome { color: var(--miss); }
+.level-end .sum { font-size: 2.8cqh; font-weight: 800; font-variant-numeric: tabular-nums; }
+.level-end .need { color: var(--dim); font-size: 1.6cqh; font-weight: 600; }
+.level-end .need:empty { display: none; }
+.level-end .songs { display: grid; gap: 0.25cqh; width: min(100%, 72cqw); margin: 0.3cqh 0; padding: 0; list-style: none; font-size: 1.6cqh; }
+.level-end .songs li { display: flex; justify-content: space-between; gap: 3cqw; }
+.level-end .songs span { overflow: hidden; color: var(--dim); white-space: nowrap; text-overflow: ellipsis; }
+.level-end .songs b { color: var(--miss); font-variant-numeric: tabular-nums; }
+.level-end .songs b[data-hit='true'] { color: var(--hit); }
+.level-end .buttons { display: flex; align-items: center; gap: 5cqw; margin-top: 0.4cqh; }
+.level-end .buttons .go { order: -1; } /* the way on first: Try again, or the Levels once it's passed */
+.level-end .buttons .link { font-size: 1.9cqh; }
+#stage[data-phase='result'] .bar .cover { opacity: 0; scale: 0.6; }
+#stage[data-phase='result'] .art { opacity: 0; } /* the last song's, with no Cam */
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
@@ -1113,6 +1286,17 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 :root[data-theme='candy'] #stage .card .word:not(:empty) + .total { border-left-color: rgb(43 23 72 / 0.25); }
 :root[data-theme='candy'] #stage .fly { color: var(--listen); text-shadow: 0 0.3cqh 0 #c9245e; }
 :root[data-theme='candy'] #stage .toast { background: #fff; color: var(--ink); box-shadow: 0 0.5cqh 0 var(--edge), 0 1cqh 3cqh rgb(43 23 72 / 0.2); }
+/* the Levels: white cards with a bottom edge (setup's words are white over the Cam, so theirs are set), the yellow
+   number and play; the goal and the Tips white stickers */
+:root[data-theme='candy'] #stage .level-row { border: 0; background: #fff; color: #2b1748; box-shadow: 0 0.55cqh 0 var(--edge); }
+:root[data-theme='candy'] #stage .level-row small { color: #6b5b86; }
+:root[data-theme='candy'] #stage .level-row .num, :root[data-theme='candy'] #stage .level-row .arrow { background: var(--lock); color: #2b1748; box-shadow: 0 0.35cqh 0 #e08a00; }
+:root[data-theme='candy'] #stage .level-row[data-state='passed'] .num { background: var(--hit); color: #fff; box-shadow: 0 0.35cqh 0 #0c8a64; }
+:root[data-theme='candy'] #stage .level-row .arrow::before { border-left-color: #2b1748; }
+:root[data-theme='candy'] #stage .goal { background: #fff; color: #2b1748; box-shadow: 0 0.6cqh 0 var(--edge), 0 1.4cqh 4cqh rgb(43 23 72 / 0.25); }
+:root[data-theme='candy'] #stage .goal span { color: var(--listen); }
+:root[data-theme='candy'] #stage .tip { background: #fff; color: #2b1748; box-shadow: 0 0.5cqh 0 var(--edge), 0 1cqh 3cqh rgb(43 23 72 / 0.25); }
+:root[data-theme='candy'] #stage .pips i[data-state='now'] { box-shadow: inset 0 0 0 0.25cqh #2b1748; }
 
 /* Device (yam: "lets try this ableton theme ... notice the colors and the shapes, more square and simplistic"): flat
    greys, amber for what's on, square corners, small mono letters (JetBrains Mono; the song, the words and the Points in
@@ -1213,6 +1397,16 @@ input[type='range'] { width: 100%; accent-color: var(--listen); }
 :root[data-theme='device'] [data-grade='missed'] { --g: #e0524d; }
 :root[data-theme='device'] [data-grade='way'] { --g: #b33a3a; }
 :root[data-theme='device'] #stage .toast { background: #2b2b2b; box-shadow: inset 0 0 0 1px var(--faint); }
+/* the Levels: flat grey rows, square, the number and play amber; the goal a grey panel, the Tips amber */
+:root[data-theme='device'] #stage :is(.level-row, .level-row .num, .level-row .arrow, .goal, .tip, .pips i) { border-radius: 2px; }
+:root[data-theme='device'] #stage .tip::after { border-radius: 1px; }
+:root[data-theme='device'] #stage .level-row { border-color: var(--faint); background: #2b2b2b; }
+:root[data-theme='device'] #stage .level-row .num, :root[data-theme='device'] #stage .level-row .arrow { background: var(--lock); color: #111; }
+:root[data-theme='device'] #stage .level-row .arrow::before { border-left-color: #111; }
+:root[data-theme='device'] #stage .goal { background: #2b2b2b; box-shadow: inset 0 0 0 1px var(--faint); }
+:root[data-theme='device'] #stage .goal :is(strong, span) { font-family: 'Inter Tight', system-ui, sans-serif; }
+:root[data-theme='device'] #stage .tip { background: var(--lock); color: #111; box-shadow: none; font-weight: 600; }
+:root[data-theme='device'] #stage .level-end :is(.outcome, .sum) { font-family: 'Inter Tight', system-ui, sans-serif; }
 
 /* the Volumes beside YouTube's box on a phone (outside the stage) */
 @media (max-aspect-ratio: 5 / 6) {

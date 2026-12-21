@@ -29,7 +29,7 @@
       </div>
       <h1 id="title" contenteditable="plaintext-only" spellcheck="false"></h1>
       <div class="cover" id="cover" aria-hidden="true"><img id="cover-art" alt=""></div>
-      <div class="score" id="score"><span class="points" id="points">0</span></div>
+      <div class="score" id="score"><span class="points" id="points">0</span><span class="mark" id="mark"></span></div>
       <label class="look" id="theme-field">
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2z"/>
@@ -39,7 +39,12 @@
       </label>
     </header>
 
-    <section class="setup">
+    <section class="setup" id="setup">
+      <div class="seg tabs" id="tabs" role="tablist"><button type="button" role="tab" data-tab="levels" data-text="levels"></button><button type="button" role="tab" data-tab="free" data-text="freePlay"></button></div>
+      <div class="levels" id="levels">
+        <ol class="level-list" id="level-list"></ol>
+        <button type="button" class="link" id="how-to" data-text="howTo"></button>
+      </div>
       <label class="field" id="playlist-field">
         <span class="label"><span data-text="playlist"></span><output id="playlist-out"></output></span>
         <input id="playlist" list="playlists" data-placeholder="playlistNone" autocomplete="off">
@@ -140,7 +145,17 @@
           <button type="button" class="your-note duet" id="duet" data-phases="judged"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span><span data-text="duet"></span></button>
         </div>
       </div>
+      <section class="level-end" id="level-end" data-phases="result">
+        <small class="heading" id="end-name"></small>
+        <strong class="outcome" id="end-word"></strong>
+        <span class="sum" id="end-sum"></span>
+        <small class="need" id="end-need"></small>
+        <ol class="songs" id="end-songs"></ol>
+        <div class="buttons"><button type="button" class="go" id="end-again" data-text="tryAgain"></button><button type="button" class="link" id="end-levels" data-text="levels"></button></div>
+      </section>
     </section>
+    <div class="goal" id="goal" aria-live="polite"><strong id="goal-name"></strong><span id="goal-pass"></span></div>
+    <button type="button" class="tip" id="tip"></button>
 
     <div class="flash" id="flash" aria-hidden="true"></div>
     <canvas class="burst" id="burst" aria-hidden="true"></canvas>

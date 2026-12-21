@@ -17,11 +17,12 @@ import { Queue } from './lib/ahead.js';
 import { Waits, Bar } from './lib/progress.js';
 import { Tone, clipOf, levelClip, takeLag, LINE, TAKE } from './lib/tone.js';
 import { playedLine } from './lib/loudness.js';
-import { Scorecard } from './lib/card.js';
+import { Scorecard, JUICE, confettiOf } from './lib/card.js';
 import { Burst } from './lib/burst.js';
 import { Sfx } from './lib/sfx.js';
 import { Metronome } from './lib/metronome.js';
-import { openMic, openSynth, listen, level, micDevices, record, audioSession } from './lib/audio.js';
+import { openMic, openSynth, listen, level as micLevel, micDevices, record, audioSession } from './lib/audio.js';
+import { LEVELS, LEVEL_RETRY, TIPS, levelOf, levelMax, levelLine, levelTotal, passes, isOpen, keepRun, levelNow, tipAt } from './lib/levels.js';
 import { openCam, camDevices } from './lib/cam.js';
 import { openPicked } from './lib/device.js';
 import { Trail } from './lib/viz.js';
@@ -81,8 +82,12 @@ const store = {
 // can switch on phone to see which is better."): the first is the page as it was. Picked on setup (Theme), kept with the
 // settings; the page's <head> sets the kept one before the first paint (`applyTheme` the rest).
 const THEMES = ['classic', 'candy', 'device'];
-const settings = { playlist: '', yearFrom: '', yearTo: '', genre: '', artist: '', pool: 'known', preroll: 1, gate: 0.01, micId: '', camId: '', title: TEXT.title, volumes: { song: 1, line: 1 }, theme: THEMES[0], ...store.get('settings', {}) };
+// tab: setup's tab, the Levels or Free play (yam, 2026-12-20, the Levels: "lets do a couple of levels"); tips: 'done'
+// once the Tips were seen (none yet: they run on the first song played)
+const TABS = ['levels', 'free'];
+const settings = { playlist: '', yearFrom: '', yearTo: '', genre: '', artist: '', pool: 'known', preroll: 1, gate: 0.01, micId: '', camId: '', title: TEXT.title, volumes: { song: 1, line: 1 }, theme: THEMES[0], tab: TABS[0], ...store.get('settings', {}) };
 if (!THEMES.includes(settings.theme)) settings.theme = THEMES[0];
+if (!TABS.includes(settings.tab)) settings.tab = TABS[0];
 if (settings.camId === 'off') settings.camId = ''; // stored while the Cam could be off: it's always on now
 delete settings.check; // stored while there were Melody check modes: Whole line is the only one now
 const saveSettings = ({ ahead = true } = {}) => {
@@ -129,6 +134,15 @@ const game = {
   mic: [], // every frame the mic gave this Listening: { t, rms, midi } (midi null unvoiced), kept with the Turn
   cam: null, // the Cam's stream, while it's on
   camAsk: null, // the Cam being opened (a token, till it's on or failed): a pick made meanwhile wins
+  starting: false, // a Game starting (Start, a Level's row, Try again): one at a time
+  level: null, // the Level being played (levels.js LEVELS), null in Free play
+  levelAt: 0, // its song on screen (the index in its songs)
+  levelPoints: [], // its songs' Points, by index (a song skipped, or with no call, 0)
+  levelGuesses: [], // its songs' Guesses, each made once a run: { promise, guess }
+  goal: false, // the Level's goal on screen, as it starts
+  goalTimer: 0,
+  tips: null, // the next Tip to show (levels.js TIPS' index), null when they're off
+  stamped: null, // the Guess whose Scorecard has stamped its call (the last Tip waits for it)
 };
 const trail = new Trail($('trail'));
 
@@ -143,6 +157,7 @@ function setPhase(phase) {
     game.tone.stop();
     renderTone();
   }
+  renderTip();
 }
 
 /** Replays a one-shot CSS animation. */
@@ -249,6 +264,22 @@ function bindSetup() {
     renderForget();
   });
   $('start').addEventListener('click', start);
+  // the tabs: the Levels, Free play (its filters' Guesses picked ahead only there: a Level's songs are the Store's)
+  for (const b of $('tabs').children) {
+    b.addEventListener('click', () => {
+      settings.tab = b.dataset.tab;
+      store.set('settings', settings);
+      renderTab();
+      if (settings.tab === 'free') prefetchSoon();
+    });
+  }
+  // How to play: the Tips again, on Level 1
+  $('how-to').addEventListener('click', () => {
+    delete settings.tips;
+    store.set('settings', settings);
+    game.tips = 0;
+    startLevel(LEVELS[0].id);
+  });
 
   const title = $('title');
   title.textContent = settings.title || TEXT.title;
@@ -279,6 +310,8 @@ function applyTheme() {
 }
 
 function renderSetup() {
+  renderTab();
+  renderLevels();
   renderPool();
   renderPreroll();
   renderGate();
@@ -286,6 +319,47 @@ function renderSetup() {
   renderForget();
   renderMics();
   renderCams();
+}
+
+/** Setup's tab on screen: the Levels or Free play (style.css hides the other's parts). */
+function renderTab() {
+  $('setup').dataset.tab = settings.tab;
+  for (const b of $('tabs').children) {
+    const on = b.dataset.tab === settings.tab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  }
+}
+
+/**
+ * The Levels' list: each Level a row to press (its name, its songs and pass mark, the best kept), one not open yet
+ * dimmed; then the one after the last so far, coming soon.
+ */
+function renderLevels() {
+  const kept = store.get('levels', {});
+  const row = ({ n, name, about, state }) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'level-row', disabled: state === 'locked' || state === 'soon' });
+    b.dataset.state = state;
+    const num = Object.assign(document.createElement('span'), { className: 'num', textContent: String(n) });
+    const text = Object.assign(document.createElement('span'), { className: 'about' });
+    text.append(Object.assign(document.createElement('b'), { textContent: name }));
+    if (about) text.append(Object.assign(document.createElement('small'), { textContent: about }));
+    b.append(num, text, Object.assign(document.createElement('span'), { className: 'arrow' }));
+    const li = document.createElement('li');
+    li.append(b);
+    return { li, b };
+  };
+  const rows = LEVELS.map(level => {
+    const best = kept[level.id]?.best;
+    const state = kept[level.id]?.passed ? 'passed' : isOpen(level.id, kept) ? 'open' : 'locked';
+    const about = [TEXT.levelAbout(level.songs.length, level.pass), best ? TEXT.levelBest(best) : ''].filter(Boolean).join(' · ');
+    const { li, b } = row({ n: level.id, name: TEXT.levelName(level.id, TEXT.levelNames[level.id] ?? ''), about, state });
+    b.addEventListener('click', () => startLevel(level.id));
+    return li;
+  });
+  const after = LEVELS.at(-1).id + 1;
+  rows.push(row({ n: after, name: TEXT.levelSoon(after), state: 'soon' }).li);
+  $('level-list').replaceChildren(...rows);
 }
 function renderPool() {
   for (const b of $('pool').children) b.classList.toggle('on', b.dataset.pool === settings.pool);
@@ -337,6 +411,7 @@ async function renderCams() {
 }
 
 function renderChips() {
+  if (game.level) return renderLevelChips();
   const chips = [];
   const from = Number(settings.yearFrom) || null;
   const to = Number(settings.yearTo) || null;
@@ -352,6 +427,19 @@ function renderChips() {
   chips.push(TEXT.pools[settings.pool] ?? '');
   if (DEMO) chips.push(TEXT.demo);
   $('chips').replaceChildren(...chips.filter(Boolean).map(text => Object.assign(document.createElement('span'), { textContent: text })));
+}
+
+/** In a Level, its chips: its name, and a pip a song (sung: Nailed it's colour or a miss's; the one on screen ringed). */
+function renderLevelChips() {
+  const name = Object.assign(document.createElement('span'), { textContent: TEXT.levelName(game.level.id, TEXT.levelNames[game.level.id] ?? '') });
+  const pips = Object.assign(document.createElement('span'), { className: 'pips' });
+  pips.append(...game.level.songs.map((_, i) => {
+    const pip = document.createElement('i');
+    const points = game.levelPoints[i];
+    pip.dataset.state = Number.isFinite(points) ? (points >= SCORE.pass ? 'hit' : 'miss') : i === game.levelAt ? 'now' : '';
+    return pip;
+  }));
+  $('chips').replaceChildren(name, pips);
 }
 
 function renderScore(bump = true) {
@@ -446,26 +534,104 @@ function adFirst(on) {
   setText($('ready'), on ? TEXT.adFirst : TEXT.ready);
 }
 
-async function start() {
+/** Free play's Start: a Game of the filters' songs. */
+const start = () => begin(null);
+
+/** A Level's row (or Try again at its end): its songs in order, one take each, its Score against its pass mark. */
+const startLevel = id => begin(levelOf(id));
+
+/**
+ * A Game starts: Free play's (level null), or a Level's. Inside the click: the player, the click and the Scorecard's
+ * sounds are woken by it. The Tips run on it while they haven't been seen.
+ */
+async function begin(level) {
   if (!DEMO && !game.youtube) return; // YouTube's player not ready yet (Start waits for it)
   ensurePlayer().activate(); // inside the click: lets the player make sound
   game.metronome.wake(); // …and the click
   game.sfx.wake(); // …and the Scorecard's sounds
-  if (game.phase !== 'setup' || $('start').disabled) return; // one start at a time (Enter twice, a double click)
+  if (!['setup', 'result'].includes(game.phase) || game.starting) return; // one start at a time (Enter twice, a double click)
+  game.starting = true;
   $('start').disabled = true;
   try {
     if (!game.cam && !game.camAsk) openCamera(); // not on yet (its ask passed by on load)
     if (!SYNTH && !game.input) game.input = await openPicked(openMic, settings.micId); // the picked mic gone: the browser's own
     renderMics(); // device names show once the mic is allowed
+    enterLevel(level);
     game.points = 0;
     game.played = new Set();
     renderScore(false);
+    if (settings.tips !== 'done' && game.tips == null) game.tips = 0;
     await nextGuess();
   } catch (err) {
     fail(err);
+    if (game.phase === 'result') toSetup();
   } finally {
+    game.starting = false;
     $('start').disabled = false;
   }
+}
+
+/**
+ * The Level being played, or none (Free play): its run from its first song, Retry only before the song plays (a
+ * second take after hearing the singer would copy them: `LEVEL_RETRY`), its mark beside the Score, its goal up.
+ */
+function enterLevel(level) {
+  game.level = level;
+  game.levelAt = 0;
+  game.levelPoints = [];
+  game.levelGuesses = [];
+  game.stamped = null;
+  stage.dataset.level = level ? 'on' : 'off';
+  $('retry').dataset.phases = (level ? LEVEL_RETRY : ['listening', 'locked', ...ON]).join(' ');
+  setText($('mark'), level ? TEXT.levelMark(level.pass) : '');
+  if (level) showGoal(level);
+  else hideGoal();
+}
+
+/** The Level's goal as it starts ("Level 1 · 5 songs", "Score 150 to pass"), over the Cam: gone once its first song
+ * has been on screen GOAL_MS, or at a tap, or at Ready. */
+const GOAL_MS = 2600;
+function showGoal(level) {
+  setText($('goal-name'), TEXT.levelGoal(level.id, level.songs.length));
+  setText($('goal-pass'), TEXT.levelGoalPass(level.pass));
+  clearTimeout(game.goalTimer);
+  game.goal = true;
+  $('goal').classList.add('on');
+  renderTip();
+}
+function hideGoal() {
+  clearTimeout(game.goalTimer);
+  if (!game.goal) return;
+  game.goal = false;
+  $('goal').classList.remove('on');
+  renderTip();
+}
+
+/** The Tip for now (levels.js `tipAt`), or null. */
+const tipNow = () => tipAt({ step: game.tips, phase: game.phase, stamped: !!game.guess && game.stamped === game.guess, goal: game.goal });
+
+/** The Tip for now on screen over what it's about, or none. */
+function renderTip() {
+  const el = $('tip');
+  const name = tipNow();
+  el.classList.toggle('on', !!name);
+  if (!name || el.dataset.tip === name) return;
+  el.dataset.tip = name;
+  setText(el, TEXT.tips[name]);
+  kick(el);
+}
+
+/** On to the next Tip (a tap on one); past the last, they're seen: never again unless asked (How to play). */
+function nextTip() {
+  if (game.tips == null) return;
+  game.tips++;
+  if (game.tips >= TIPS.length) {
+    game.tips = null;
+    settings.tips = 'done';
+    store.set('settings', settings);
+  }
+  delete $('tip').dataset.tip;
+  renderTip();
 }
 
 const filtersKey = () => JSON.stringify([settings.playlist, settings.yearFrom, settings.yearTo, settings.genre, settings.artist, settings.pool]);
@@ -648,7 +814,7 @@ function prefetch() {
  * starts at once. Once a Guess is on screen (the player woken by a click), after its own song's in; one ahead.
  */
 function preloadNext() {
-  const next = game.ahead[0]?.guess;
+  const next = game.level ? game.levelGuesses[game.levelAt + 1]?.guess : game.ahead[0]?.guess; // in a Level, its next song
   if (DEMO || !next || !game.guess || game.phase === 'setup') return;
   game.player.preload(next.track);
 }
@@ -657,7 +823,7 @@ function preloadNext() {
 function prefetchSoon() {
   clearTimeout(game.soon);
   game.soon = setTimeout(() => {
-    if (game.phase === 'setup') prefetch();
+    if (game.phase === 'setup' && settings.tab === 'free') prefetch(); // the Levels' songs are the Store's: none to pick
   }, 1200);
 }
 
@@ -687,7 +853,8 @@ async function nextGuess() {
   game.player?.pause().catch(() => {});
   setPhase('loading');
   renderChips();
-  const pick = upcoming();
+  const level = game.level, at = game.levelAt;
+  const pick = level ? levelPick() : upcoming();
   const wait = bars.pick.wait(waits.expected('pick'), pick.since); // under Picking a song…
   let guess;
   try {
@@ -698,7 +865,11 @@ async function nextGuess() {
     return toSetup();
   }
   bars.pick.done(wait);
-  if (game.phase !== 'loading') return; // went back to setup meanwhile
+  if (game.phase !== 'loading' || game.level !== level || game.levelAt !== at) return; // went back to setup meanwhile
+  if (!guess && level) { // a Level's song the Store can't give now (its words gone): the Level goes on without it
+    console.warn(`Level ${level.id}: its song ${at + 1} (${level.songs[at].video}) couldn't be made a Guess: passed over`);
+    return levelNext();
+  }
   if (!guess) {
     toast(game.played.size ? TEXT.noNewTracks : TEXT.noTracks);
     return toSetup();
@@ -710,9 +881,114 @@ async function nextGuess() {
   showGuess(guess); // the title and the Opening only: nothing of the track plays before Play
   if (!DEMO) game.player.load(guess.track).catch(() => {}); // fetched and decoded while yam sings, silent (Play says if it failed)
   lookUpOriginal(guess, { now: true });
-  prefetch();
+  if (level) levelGuess(at + 1); // the Level's next song, made ahead (its song preloaded once it's in)
+  else prefetch();
   preloadNext(); // its song, after this one's
   getReady();
+}
+
+/** A Level's song on screen next: its Guess, made ahead or now. */
+function levelPick() {
+  const since = performance.now(), ahead = levelGuess(game.levelAt);
+  return { promise: ahead ? ahead.promise : Promise.resolve(null), since };
+}
+
+/**
+ * A Level's song as a Guess, once a run (the next one is made while this one's sung): from the Store, its line the
+ * span it was read at (levels.js `levelLine`), so its Original is the Store's; in the demo, the demo's songs in turn.
+ * Null past its last song. One that failed (LRCLIB out of reach) is made again at its turn.
+ */
+function levelGuess(i) {
+  const level = game.level;
+  if (!level || i >= level.songs.length) return null;
+  const made = game.levelGuesses;
+  if (!made[i]) {
+    const u = { guess: null };
+    u.promise = makeLevelGuess(level, i).then(guess => {
+      u.guess = guess;
+      if (guess && game.level === level) {
+        lookUpOriginal(guess); // the Store's: at once
+        preloadNext();
+      }
+      return guess;
+    });
+    u.promise.catch(() => { if (made[i] === u) made[i] = null; });
+    made[i] = u;
+  }
+  return made[i];
+}
+
+async function makeLevelGuess(level, i) {
+  if (DEMO) {
+    const track = DEMO_TRACKS[i % DEMO_TRACKS.length];
+    return Object.assign(makeGuess(track, parseLyrics(track.synced, track)), { levelAt: i });
+  }
+  const song = level.songs[i];
+  const found = await songStore.stored(song.video);
+  const lines = found ? parseLrc(found.synced) : [];
+  const first = levelLine(lines, song.span);
+  if (!first) return null;
+  return Object.assign(makeGuess(found.track, { lines, first }, null, found), { levelAt: i });
+}
+
+/**
+ * A Level's song is done (its Points in, or skipped: 0): on to its next, or after its last, its end.
+ */
+function levelNext() {
+  const at = game.levelAt;
+  if (!Number.isFinite(game.levelPoints[at])) game.levelPoints[at] = 0;
+  if (at + 1 >= game.level.songs.length) return endLevel();
+  game.levelAt = at + 1;
+  nextGuess();
+}
+
+/**
+ * A Level's end (its last song done): its Score against its pass mark, each song's Points, kept with the best and
+ * whether it passed (the next one opens); passed, confetti and a win's sting; not, a loss's sting and a shake. Try
+ * again plays it from its first song; Levels goes back to the list.
+ */
+function endLevel() {
+  const level = game.level, total = levelTotal(game.levelPoints), passed = passes(level, total);
+  store.set('levels', keepRun(store.get('levels', {}), level, total));
+  bars.pick.stop();
+  bars.beat.stop();
+  stopListening();
+  dropTake();
+  drop(game.guess);
+  unreveal();
+  hideGoal();
+  game.player?.pause().catch(() => {});
+  const end = $('level-end');
+  end.dataset.passed = String(passed);
+  setText($('end-name'), TEXT.levelName(level.id, TEXT.levelNames[level.id] ?? ''));
+  setText($('end-word'), passed ? TEXT.levelPassed : TEXT.levelNotYet);
+  setText($('end-sum'), TEXT.levelScore(total, levelMax(level)));
+  setText($('end-need'), passed ? '' : TEXT.levelNeeded(level.pass));
+  $('end-songs').replaceChildren(...level.songs.map((_, i) => {
+    const li = document.createElement('li'), points = game.levelPoints[i] ?? 0;
+    li.append(Object.assign(document.createElement('span'), { textContent: game.levelGuesses[i]?.guess?.track.title ?? '' }));
+    const b = Object.assign(document.createElement('b'), { textContent: TEXT.points(points) });
+    b.dataset.hit = String(points >= SCORE.pass);
+    li.append(b);
+    return li;
+  }));
+  // the way on, the big button: Levels once it's passed (the next one's there), Try again when it isn't
+  $('end-again').className = passed ? 'link' : 'go';
+  $('end-levels').className = passed ? 'go' : 'link';
+  setPhase('result');
+  renderLevelChips();
+  kick(end);
+  const juice = JUICE[passed ? 'great' : 'missed'];
+  if (passed) {
+    const r = $('end-word').getBoundingClientRect(), s = stage.getBoundingClientRect();
+    const colors = confettiOf(juice, getComputedStyle(stage).getPropertyValue('--confetti'));
+    game.card.burst.fire(juice.confetti, { x: (r.left + r.width / 2 - s.left) / s.width, y: (r.top + r.height / 2 - s.top) / s.height, colors });
+  } else {
+    $('game').style.setProperty('--quake', `${juice.shake}cqw`);
+    kick($('game'), 'quake');
+  }
+  game.sfx.sting(passed ? 'great' : 'missed', game.guess?.key?.tonic ?? 0);
+  console.info(`Level ${level.id}: ${total} of ${levelMax(level)} (${game.levelPoints.join(' + ')}), ${passed ? 'passed' : 'not passed'} (${level.pass} to pass)`);
 }
 
 /**
@@ -865,11 +1141,17 @@ function getReady() {
   game.tick = null;
   game.mic = [];
   setPhase('ready');
+  if (game.goal) { // the Level's goal: a while with its first song on screen, then the Tips
+    clearTimeout(game.goalTimer);
+    game.goalTimer = setTimeout(hideGoal, GOAL_MS);
+  }
 }
 
 /** Ready (its button, or Space): the count starts at once (`countIn`; with the beat not in yet, the moment it is). */
 function ready() {
   if (game.phase !== 'ready' || !game.guess || game.adFirst) return;
+  hideGoal();
+  if (game.tips != null && game.tips < TIPS.indexOf('card')) game.tips = TIPS.indexOf('card'); // the line's and Ready's Tips: done by doing
   game.player?.allow?.(); // inside the tap: YouTube's go-ahead, so the song plays by itself after the Turn on a phone too (embed.js)
   setText($('listening-text'), TEXT.getReady);
   setPhase('listening');
@@ -1091,17 +1373,24 @@ async function play() {
   }
 }
 
+/** Next (its button, Enter or →): the next song; before Play, a Skip. In a Level, not while its song plays: its call's to come. */
 function next() {
+  if (game.phase === 'judged' && tipNow()) nextTip(); // on past the Scorecard's Tip: seen
+  if (game.level) {
+    if (['ready', 'listening', 'locked', 'judged'].includes(game.phase)) levelNext();
+    return;
+  }
   if (['ready', 'listening', 'locked', ...ON].includes(game.phase)) nextGuess();
 }
 
 /**
  * The Verdict, once per Guess while the track plays: yam's call (Y / N or the two buttons; yam, 2026-12-15: "bring
  * back the 2 buttons") or the Line check's once the line's sung (`callLine`; yam: "lets put back the miss/win"),
- * whichever comes first. It stamps in; the Points, when the Line check made it, go to the score.
+ * whichever comes first. It stamps in; the Points, when the Line check made it, go to the score. In a Level the Line
+ * check makes every call (its buttons are off).
  */
 function judge(nailed, by = 'yam') {
-  if (game.phase !== 'playing') return false;
+  if (game.phase !== 'playing' || (by === 'yam' && game.level)) return false;
   game.guess.verdict = nailed;
   setPhase('judged');
   if (by === 'yam') game.card.callBy(nailed, (game.guess.shown?.key ?? game.guess.key)?.tonic ?? 0); // stamped at once; the Line check's tallies first
@@ -1135,6 +1424,11 @@ async function reveal(guess) {
       : !guess.turn ? 'no Turn: no note was sung'
       : `no Line check: the singer's voice (from ${voice}) isn't within a second of the lyric's time (${guess.span.start.toFixed(2)} s), or the line has under 2 notes to judge`;
     console.info(`Reveal, "${guess.track.title}": ${why}`);
+    if (game.level && guess.levelAt != null) { // a Level has no buttons to call it: no Points, and on
+      game.levelPoints[guess.levelAt] = 0;
+      judge(false, 'line');
+      renderLevelChips();
+    }
     return;
   }
   guess.shown = { line: turn.line, hop: original.hop }; // for the singer's line, alone (L)
@@ -1182,7 +1476,7 @@ async function storeTurn(guess, { original, shown, result, points, frames, mic }
   const record = {
     at: new Date().toISOString(), demo: DEMO,
     track: { id: guess.track.id, video: guess.track.video ?? null, title: guess.track.title, artist: guess.track.artist, duration: guess.track.duration },
-    lyric: guess.opening, span: guess.span, check: 'line',
+    lyric: guess.opening, span: guess.span, check: 'line', level: game.level ? { id: game.level.id, song: guess.levelAt } : null,
     turn: { ...turn, stored: undefined }, key: guess.key, reveal: shown && { key: shown.key, offset: shown.offset, r: shown.r, margin: shown.margin },
     result: result && { ...result, line: undefined }, points: points ?? null, original, frames, mic, recording: null,
   };
@@ -1217,10 +1511,18 @@ function callLine(guess) {
   const first = judge(nailed, 'line'); // a call yam made first stands
   guess.points = points.total; // into the Game's Score (as it lands), and out again at a Retry
   game.points += points.total;
+  if (game.level && guess.levelAt != null) { // the Level's song: its Points, its pip
+    game.levelPoints[guess.levelAt] = points.total;
+    renderLevelChips();
+  }
   $('game').classList.add('scored'); // the Duet's on offer
   game.card.show({
     yours: tonicName(yours), theirs: key ? tonicName(key) : '?', apart: offset, points, tonic: (key ?? yours)?.tonic ?? 0,
     called: first ? null : guess.verdict, onScore: renderScore,
+  }).then(() => {
+    if (game.guess !== guess || game.phase !== 'judged') return; // moved on before it stamped
+    game.stamped = guess; // the Scorecard's Tip, once it's all in
+    renderTip();
   });
 }
 
@@ -1391,9 +1693,14 @@ function renderTone() {
   $('singer-line').classList.toggle('on', game.tone.playing);
 }
 
-/** A track yam doesn't know: on to the next one before Play. No Verdict, no score; it's Seen, so it won't come back. */
+/**
+ * A track yam doesn't know: on to the next one before Play. No Verdict, no score; it's Seen, so it won't come back.
+ * In a Level, the song scores 0.
+ */
 function skip() {
-  if (['ready', 'listening', 'locked'].includes(game.phase)) nextGuess();
+  if (!['ready', 'listening', 'locked'].includes(game.phase)) return;
+  if (game.level) levelNext();
+  else nextGuess();
 }
 
 async function replay() {
@@ -1445,7 +1752,7 @@ function renderStopPlay() {
  * Reveal and its Verdict undone; back to Ready, the count-in again on its press.
  */
 function singAgain() {
-  if (!game.guess || !['listening', 'locked', ...ON].includes(game.phase)) return;
+  if (!game.guess || !(game.level ? LEVEL_RETRY : ['listening', 'locked', ...ON]).includes(game.phase)) return; // a Level's: before the song plays
   if (game.guess.verdict != null || game.guess.points != null) {
     game.points -= game.guess.points ?? 0; // the Turn's points go with it
     game.guess.verdict = game.guess.points = null;
@@ -1519,6 +1826,7 @@ function toSetup() {
   drop(game.guess);
   unreveal();
   game.player?.pause().catch(() => {});
+  enterLevel(null); // a Level left (or ended): Free play's again till one's picked
   setPhase('setup');
   renderSetup();
 }
@@ -1538,7 +1846,7 @@ function karaoke() {
 }
 
 function meter() {
-  const rms = level(game.input);
+  const rms = micLevel(game.input);
   const at = Math.max(0, Math.min(1, (Math.log10(Math.max(rms, 1e-6)) + 3.3) / 2.3));
   $('level').style.setProperty('--level', at.toFixed(3));
 }
@@ -1635,6 +1943,14 @@ function bindRound() {
   $('duet').addEventListener('click', playDuet);
   $('retry').addEventListener('click', singAgain);
   $('to-setup').addEventListener('click', toSetup);
+  $('goal').addEventListener('click', hideGoal);
+  $('tip').addEventListener('click', nextTip);
+  $('end-again').addEventListener('click', () => startLevel(game.level?.id ?? LEVELS[0].id));
+  $('end-levels').addEventListener('click', () => {
+    settings.tab = 'levels';
+    store.set('settings', settings);
+    toSetup();
+  });
   // A clicked button gives the focus back, so Space never presses it again.
   document.addEventListener('click', e => e.target.closest?.('button')?.blur());
   addEventListener('keydown', e => {
@@ -1647,7 +1963,15 @@ function bindRound() {
     if (game.phase === 'setup') {
       if (key === 'enter') {
         e.preventDefault();
-        start();
+        if (settings.tab === 'levels') startLevel(levelNow(store.get('levels', {})).id); // the Level to play next
+        else start();
+      }
+      return;
+    }
+    if (game.phase === 'result') { // a Level's end: Enter takes its big button
+      if (key === 'enter') {
+        e.preventDefault();
+        document.querySelector('#level-end .go')?.click();
       }
       return;
     }

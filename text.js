@@ -27,6 +27,31 @@ export const TEXT = {
   themes: { classic: 'Classic', candy: 'Candy', device: 'Device' },
   start: 'Start',
   forget: n => `Forget seen songs (${n})`,
+
+  // the Levels (yam, 2026-12-20: "ok lets do some gamification. i want a short ftue where we explain how the game
+  // works. then lets do a couple of levels ..."; this copy pitched that day, then "good go")
+  levels: 'Levels', // setup's first tab, and the way back to it from a Level's end
+  freePlay: 'Free play', // setup's other tab: the filters and Start, as before
+  levelName: (n, name) => `Level ${n} · ${name}`,
+  levelNames: { 1: 'Classics' },
+  levelAbout: (songs, pass) => `${songs} songs · pass ${pass}`,
+  levelBest: n => `Best ${n}`,
+  levelSoon: n => `Level ${n} · coming soon`, // the one after the last so far
+  howTo: 'How to play', // the Tips again, on Level 1
+  levelGoal: (n, songs) => `Level ${n} · ${songs} songs`, // as a Level starts
+  levelGoalPass: pass => `Score ${pass} to pass`,
+  levelMark: pass => `/${pass}`, // beside the Score in a Level
+  levelPassed: 'Level passed!',
+  levelNotYet: 'Not yet',
+  levelScore: (n, of) => `${n} / ${of}`,
+  levelNeeded: pass => `You needed ${pass}`,
+  tryAgain: 'Try again',
+  // the Tips: the first song anyone plays, one at a time, each on what it's about
+  tips: {
+    line: "Sing this line in the singer's key, from memory. You'll hear them right after.",
+    ready: 'Tap Ready. Four clicks count you in, then sing on Sing!',
+    card: 'Key counts most: did you start on their note? Notes and Steps score the rest of the tune.',
+  },
   help: ['Space ready / lock / play / pause', 'Y nailed it', 'N missed', 'P stop / play', 'Enter skip / next', 'T your line', 'L singer\'s line', 'D duet', 'R replay', 'S retry', 'Esc setup'],
 
   // a guess
